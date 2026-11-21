@@ -78,7 +78,7 @@ module.exports = {
     },
     android: {
       package: 'com.nightout.mobile',
-      versionCode: 9,
+      versionCode: 10,
       ...(googleServicesFile ? { googleServicesFile } : {}),
       config: {
         googleMaps: {

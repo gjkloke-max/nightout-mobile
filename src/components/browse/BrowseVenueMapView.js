@@ -1,5 +1,5 @@
-import { useRef } from 'react'
-import { View, Text, StyleSheet } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { Platform, View, Text, StyleSheet } from 'react-native'
 import MapView, { Marker } from 'react-native-maps'
 import { colors, fontFamilies, fontWeights, fontSizes } from '../../theme'
 
@@ -25,6 +25,18 @@ function pickCoord(...vals) {
 /** Ignore map onPress briefly after a marker press (both can fire on some platforms). */
 const MARKER_MAP_PRESS_GUARD_MS = 450
 
+/**
+ * Android draws each pin once into an image and shows the image. iOS shows the view itself.
+ *
+ * On Android (seen on version code 9) the pins came out as bare numbers: the white disc and its
+ * border were missing from the image while the rating text was there. So on Android the pin keeps
+ * redrawing for a short while after it appears or changes, and is frozen only once it has had time
+ * to draw completely; the disc is a plain bordered view with no drop shadow, which an image of a
+ * view cannot carry anyway; and its wrappers are marked so they are kept as real views.
+ */
+const IS_ANDROID = Platform.OS === 'android'
+const ANDROID_PIN_SETTLE_MS = 800
+
 export default function BrowseVenueMapView({
   venues,
   mapRef,
@@ -41,6 +53,19 @@ export default function BrowseVenueMapView({
   const withCoords = (venues || []).filter(
     (v) => pickCoord(v.latitude) != null && pickCoord(v.longitude) != null
   )
+
+  // Anything that changes how a pin looks: which venues are shown, and which one is selected (the
+  // selected pin gains a ring). Each change lets Android redraw the pins, then freezes them again.
+  const pinsKey = `${withCoords.map((v) => `${v.venue_id}:${formatRating10(v)}`).join(',')}|${selectedVenueId ?? ''}|${mapViewKey ?? ''}`
+  const [pinsSettled, setPinsSettled] = useState(!IS_ANDROID)
+  useEffect(() => {
+    if (!IS_ANDROID) return undefined
+    setPinsSettled(false)
+    const timer = setTimeout(() => setPinsSettled(true), ANDROID_PIN_SETTLE_MS)
+    return () => clearTimeout(timer)
+  }, [pinsKey])
+  // iOS never needed tracking; Android tracks until the pins have settled.
+  const tracksViewChanges = IS_ANDROID ? !pinsSettled : false
 
   if (withCoords.length === 0) {
     return (
@@ -74,14 +99,14 @@ export default function BrowseVenueMapView({
             key={String(v.venue_id)}
             coordinate={{ latitude: lat, longitude: lng }}
             anchor={{ x: 0.5, y: 0.5 }}
-            tracksViewChanges={false}
+            tracksViewChanges={tracksViewChanges}
             onPress={() => {
               lastMarkerPressAt.current = Date.now()
               onMarkerPress?.(v)
             }}
           >
-            <View style={[styles.markerRing, selected && styles.markerRingSelected]}>
-              <View style={styles.markerBubble}>
+            <View collapsable={false} style={[styles.markerRing, selected && styles.markerRingSelected]}>
+              <View collapsable={false} style={styles.markerBubble}>
                 <Text style={styles.markerText}>{formatRating10(v)}</Text>
               </View>
             </View>
@@ -92,16 +117,27 @@ export default function BrowseVenueMapView({
         <Marker
           coordinate={userMapCoords}
           anchor={{ x: 0.5, y: 0.5 }}
-          tracksViewChanges={false}
+          tracksViewChanges={tracksViewChanges}
           title="Your location"
           zIndex={1000}
         >
-          <View style={styles.userLocationDot} />
+          <View collapsable={false} style={styles.userLocationDot} />
         </Marker>
       ) : null}
     </MapView>
   )
 }
+
+/** A soft drop shadow, on iOS only: Android pins are images of the view and cannot carry one. */
+const pinShadow = (opacity) =>
+  IS_ANDROID
+    ? {}
+    : {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: opacity,
+        shadowRadius: 2,
+      }
 
 const styles = StyleSheet.create({
   map: {
@@ -140,15 +176,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     borderRadius: 16,
     backgroundColor: '#ffffff',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    // Without a shadow the disc needs a visible edge against a pale map, so Android gets a full
+    // one-pixel border in the darker input-border grey.
+    borderWidth: IS_ANDROID ? 1 : StyleSheet.hairlineWidth,
+    borderColor: IS_ANDROID ? colors.borderInput : colors.border,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.2,
-    shadowRadius: 2,
-    elevation: 3,
+    ...pinShadow(0.2),
   },
   markerText: {
     fontSize: fontSizes.meta,
@@ -164,10 +198,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#1A73E8',
     borderWidth: 3,
     borderColor: '#FFFFFF',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.35,
-    shadowRadius: 2,
-    elevation: 4,
+    ...pinShadow(0.35),
   },
 })
