@@ -32,6 +32,7 @@ export {
   FOLLOW_UP_COMPARISON,
 } from '../../src/utils/conciergeConversationState.js'
 export { analyzeConciergeTurnIntent } from './followUpIntent.js'
+export { readConciergeReply } from './replyStream.js'
 export { buildConciergeRequest } from './buildRequest.js'
 export {
   buildConciergeFeedbackBody,

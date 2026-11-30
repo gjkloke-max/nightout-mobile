@@ -170,8 +170,25 @@ export default function ChatScreen() {
     if (historyOpen && user?.id) refreshHistoryList()
   }, [historyOpen, user?.id, refreshHistoryList])
 
+  /**
+   * An answer shown while it is still being written (the last message, marked `streaming`). It grows
+   * many times a second, so the list follows it without animation, and only while the reader is at
+   * the bottom: someone who has scrolled up to re-read is left where they are.
+   */
+  const streamingRef = useRef(false)
+  const nearBottomRef = useRef(true)
+  const followContent = () => {
+    if (streamingRef.current && !nearBottomRef.current) return
+    scrollRef.current?.scrollToEnd({ animated: !streamingRef.current })
+  }
+  const handleScroll = (e) => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
+    nearBottomRef.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 160
+  }
+
   useEffect(() => {
-    if (messages.length > 0) {
+    // While an answer streams, the list's own size changes drive the scrolling (followContent).
+    if (messages.length > 0 && !messages[messages.length - 1]?.streaming) {
       scrollRef.current?.scrollToEnd({ animated: true })
     }
   }, [messages])
@@ -217,9 +234,31 @@ export default function ChatScreen() {
       conciergeDebug: conciergeDebugEnabled,
     })
 
-    const { data, error: err } = await sendConciergeMessage(body)
+    // The answer is shown while it is written, as the last message. It sits where the finished
+    // message will go (same position in the list), so the finished one takes its place without the
+    // bubble being rebuilt. The server sends text that is already clean and that the finished
+    // answer starts with, so nothing the user has read changes when the turn completes.
+    let streamedText = ''
+    const withoutStreamed = (list) => list.filter((m) => !m.streaming)
+    const { data, error: err } = await sendConciergeMessage(body, {
+      onText: (delta) => {
+        streamedText += delta
+        streamingRef.current = true
+        const content = streamedText
+        setMessages((prev) => [...withoutStreamed(prev), { role: 'assistant', content, streaming: true }])
+      },
+      // The answer is being rewritten, or its download failed: take the partial one down. The
+      // spinner comes back, since the turn is still in progress.
+      onReset: () => {
+        streamedText = ''
+        streamingRef.current = false
+        setMessages(withoutStreamed)
+      },
+    })
+    streamingRef.current = false
 
     if (err) {
+      setMessages(withoutStreamed)
       setError(err.message || 'Something went wrong')
       // Keep what's needed to resend this exact turn; the user message is already shown and saved.
       if (err.retryable) setRetryTurn({ text, nextMessages, turnSession })
@@ -266,7 +305,7 @@ export default function ChatScreen() {
       ...(data.traceId ? { traceId: data.traceId } : {}),
       ...(conciergeDebugEnabled && data.conciergeDebug ? { conciergeDebug: data.conciergeDebug } : {}),
     }
-    setMessages((prev) => [...prev, assistantMessage])
+    setMessages((prev) => [...withoutStreamed(prev), assistantMessage])
     // The answer is on screen, so the user can type again. Saving it happens behind that.
     setLoading(false)
 
@@ -537,7 +576,9 @@ export default function ChatScreen() {
         ]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
-        onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
+        onContentSizeChange={followContent}
+        onScroll={handleScroll}
+        scrollEventThrottle={64}
       >
         {showLanding ? (
           <View style={styles.landing}>
@@ -591,7 +632,7 @@ export default function ChatScreen() {
                 {msg.role === 'assistant' && msg.traceId ? <ConciergeFeedback traceId={msg.traceId} /> : null}
               </View>
             ))}
-            {loading ? (
+            {loading && !messages[messages.length - 1]?.streaming ? (
               <View style={[styles.messageRow, styles.messageAssistant]}>
                 <View style={styles.bubble}>
                   <ActivityIndicator

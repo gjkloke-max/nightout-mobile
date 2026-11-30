@@ -13,5 +13,6 @@ export {
   postProcessConciergeResponseText,
   priorSearchQueryFromSession,
   rankedVenueBacklogFromSession,
+  readConciergeReply,
   rehydrateConciergeSessionFromMessages,
 } from '../vendor/pulse-web/shared/concierge-client/index.js'

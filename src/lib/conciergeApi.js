@@ -6,6 +6,7 @@
 import { Platform } from 'react-native'
 import Constants from 'expo-constants'
 import { config } from './config'
+import { readConciergeReply } from './conciergeRequestContext'
 import { supabase } from './supabase'
 import {
   NETWORK_ERROR_MESSAGE,
@@ -87,9 +88,15 @@ function conciergeFetchError(err) {
 
 /**
  * POST /api/concierge — accepts the same body as web `buildConciergeRequest().body`.
+ *
+ * With `handlers.onText` the request asks for the answer's text as it is written, and each piece is
+ * passed on as it arrives (the app's fetch can read a reply while it downloads). The result returned
+ * at the end is the same either way; a server with streaming off just replies in one piece.
  * @param {Record<string, unknown>} requestBody
+ * @param {{ onText?: (delta: string) => void, onReset?: () => void }} [handlers]
+ *   onReset: discard what was shown so far (the answer is being rewritten, or the download failed)
  */
-export async function sendConciergeMessage(requestBody) {
+export async function sendConciergeMessage(requestBody, handlers = {}) {
   const searchApiUrl = resolveSearchApiBaseUrl((config.searchApiUrl || '').replace(/\/$/, ''))
 
   if (!searchApiUrl) {
@@ -127,6 +134,7 @@ export async function sendConciergeMessage(requestBody) {
       conversationHistory: Array.isArray(raw.conversationHistory)
         ? raw.conversationHistory.map((m) => ({ role: m.role, content: m.content || '' }))
         : [],
+      ...(typeof handlers.onText === 'function' ? { stream: true } : {}),
     }
     if (body.userHome && typeof body.userHome === 'object') {
       body.userHome = {
@@ -152,19 +160,18 @@ export async function sendConciergeMessage(requestBody) {
       headers,
       body: JSON.stringify(body),
     })
-    let bodyFailed = false
-    const data = await res.json().catch(() => {
-      bodyFailed = true
-      return {}
-    })
-    // A 200 whose body never arrived intact (connection dropped mid-download) is a network
-    // failure, not an empty answer.
-    if (res.ok && bodyFailed) {
+    // One reader for both kinds of reply: ordinary JSON, or the answer streamed piece by piece
+    // and then the whole reply as the last event.
+    const reply = await readConciergeReply(res, handlers)
+    const data = reply.data
+    // A reply that never arrived intact (connection dropped mid-download or mid-stream) is a
+    // network failure, not an empty answer.
+    if (reply.bodyFailed && (reply.streamed || res.ok)) {
       return { data: null, error: { message: NETWORK_ERROR_MESSAGE, retryable: true } }
     }
-    if (!res.ok) {
+    if (!reply.ok) {
       // 5xx (including nginx 502/504 while the API restarts) is worth retrying; 4xx is not.
-      const retryable = res.status >= 500
+      const retryable = reply.status >= 500
       const message =
         retryable || !data.error
           ? "Concierge couldn't answer just now. Try again in a moment."
