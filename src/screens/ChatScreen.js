@@ -13,7 +13,7 @@ import {
   Alert,
   KeyboardAvoidingView,
 } from 'react-native'
-import { useNavigation } from '@react-navigation/native'
+import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAuth } from '../contexts/AuthContext'
 import { sendConciergeMessage } from '../lib/conciergeApi'
@@ -41,6 +41,7 @@ import {
   createNewSession,
   saveMessage,
   loadSession,
+  loadSessionMessages,
   loadChatHistoryWithPreviews,
   updateSessionTitle,
   generateSessionTitle,
@@ -96,6 +97,37 @@ export default function ChatScreen() {
     }
   }, [])
 
+  /**
+   * Saving the chat (the messages, the title, the history list) is bookkeeping: none of it is needed
+   * to ask the concierge or to show its answer, so it runs in the background. The jobs run one at a
+   * time in the order they were added, which keeps the saved messages in the order they were sent.
+   */
+  const persistQueueRef = useRef(Promise.resolve())
+  const enqueuePersist = useCallback((job) => {
+    const next = persistQueueRef.current.then(job).catch((e) => {
+      console.warn('[concierge] chat history not saved:', e?.message || e)
+    })
+    persistQueueRef.current = next
+    return next
+  }, [])
+
+  /**
+   * The saved home area, read ahead of time (when the screen comes into view) so a message does not
+   * wait for it. Held as a promise: a message sent before it has arrived waits for that same read.
+   */
+  const homeLocationRef = useRef(null)
+  const loadHomeLocation = useCallback(() => {
+    const read = user?.id ? getUserHomeLocation(user.id).catch(() => null) : Promise.resolve(null)
+    homeLocationRef.current = read
+    return read
+  }, [user?.id])
+  useFocusEffect(
+    useCallback(() => {
+      // Each time the tab is shown, so a home changed in Profile is picked up.
+      loadHomeLocation()
+    }, [loadHomeLocation])
+  )
+
   useEffect(() => {
     if (!user?.id) {
       setInitializing(false)
@@ -106,12 +138,14 @@ export default function ChatScreen() {
       try {
         const { data: activeSession } = await getActiveSession()
         if (activeSession?.chat_session_id) {
-          const { data: sessionData, error } = await loadSession(activeSession.chat_session_id)
-          if (!error && sessionData?.messages) {
-            setMessages(sessionData.messages)
+          // This chat is already the active one, so only its messages are needed. (loadSession also
+          // re-marks it active, which is two more round trips for no change.)
+          const { data: savedMessages, error } = await loadSessionMessages(activeSession.chat_session_id)
+          if (!error && savedMessages) {
+            setMessages(savedMessages)
             setCurrentSessionId(activeSession.chat_session_id)
-            lastSessionRef.current = rehydrateConciergeSessionFromMessages(sessionData.messages)
-            introducedVenueIdsRef.current = collectIntroducedVenueIdsFromMessages(sessionData.messages)
+            lastSessionRef.current = rehydrateConciergeSessionFromMessages(savedMessages)
+            introducedVenueIdsRef.current = collectIntroducedVenueIdsFromMessages(savedMessages)
           } else {
             const { data: newSession } = await createNewSession()
             if (newSession) setCurrentSessionId(newSession.chat_session_id)
@@ -120,12 +154,13 @@ export default function ChatScreen() {
           const { data: newSession } = await createNewSession()
           if (newSession) setCurrentSessionId(newSession.chat_session_id)
         }
-        await refreshHistoryList()
       } catch (e) {
         console.error('Chat init', e)
       } finally {
         setInitializing(false)
       }
+      // The history list is only seen in the drawer; the screen does not wait for it.
+      refreshHistoryList().catch(() => {})
     }
 
     init()
@@ -144,14 +179,22 @@ export default function ChatScreen() {
 
   const showLanding = !messages.some((m) => m.role === 'user')
 
-  /** Ask the concierge for a reply to an already-shown, already-saved user message. */
-  const requestReply = async ({ text, nextMessages, sessionId }) => {
+  /**
+   * Ask the concierge for a reply to an already-shown user message.
+   * `turnSession` is `{ id }`: the chat this turn is saved under. The id may still be on its way when
+   * this starts (a chat created by the save job), which is why it is an object and not a value.
+   */
+  const requestReply = async ({ text, nextMessages, turnSession }) => {
     const conversationHistory = nextMessages.map((m) => ({
       role: m.role,
       content: typeof m.content === 'string' ? m.content : '',
     }))
 
-    const homeLocation = user?.id ? await getUserHomeLocation(user.id) : null
+    let homeLocation = await (homeLocationRef.current || loadHomeLocation())
+    // Nothing came back (no saved home, or the read failed): read once more, as each message used to.
+    if (user?.id && homeLocation?.lat == null && !homeLocation?.homeNeighborhoodName) {
+      homeLocation = await loadHomeLocation()
+    }
     const userHome = {
       homeNeighborhoodName: homeLocation?.homeNeighborhoodName ?? null,
       lat: homeLocation?.lat ?? null,
@@ -179,7 +222,7 @@ export default function ChatScreen() {
     if (err) {
       setError(err.message || 'Something went wrong')
       // Keep what's needed to resend this exact turn; the user message is already shown and saved.
-      if (err.retryable) setRetryTurn({ text, nextMessages, sessionId })
+      if (err.retryable) setRetryTurn({ text, nextMessages, turnSession })
       return
     }
 
@@ -224,11 +267,14 @@ export default function ChatScreen() {
       ...(conciergeDebugEnabled && data.conciergeDebug ? { conciergeDebug: data.conciergeDebug } : {}),
     }
     setMessages((prev) => [...prev, assistantMessage])
+    // The answer is on screen, so the user can type again. Saving it happens behind that.
+    setLoading(false)
 
-    if (sessionId) {
-      await saveMessage(sessionId, 'assistant', assistantMessage.content, assistantMessage.venues || [])
+    enqueuePersist(async () => {
+      if (!turnSession?.id) return
+      await saveMessage(turnSession.id, 'assistant', assistantMessage.content, assistantMessage.venues || [])
       await refreshHistoryList()
-    }
+    })
   }
 
   const handleSend = async (overrideText) => {
@@ -251,26 +297,24 @@ export default function ChatScreen() {
     setLoading(true)
 
     try {
-    let sessionId = currentSessionId
-    if (!sessionId) {
-      const { data: newSession } = await createNewSession()
-      if (newSession) {
-        sessionId = newSession.chat_session_id
-        setCurrentSessionId(sessionId)
-      }
-    }
+      // Save the message in the background and ask the concierge straight away. The save job runs
+      // before the job that saves the answer, so the chat is stored in the order it happened.
+      const turnSession = { id: currentSessionId }
+      const isFirstMessage = messages.filter((m) => m.role === 'user').length === 0
+      enqueuePersist(async () => {
+        if (!turnSession.id) {
+          const { data: newSession } = await createNewSession()
+          if (newSession) {
+            turnSession.id = newSession.chat_session_id
+            setCurrentSessionId(turnSession.id)
+          }
+        }
+        if (!turnSession.id) return
+        await saveMessage(turnSession.id, 'user', text, [])
+        if (isFirstMessage) await updateSessionTitle(turnSession.id, generateSessionTitle(text))
+      })
 
-    if (sessionId) {
-      await saveMessage(sessionId, 'user', text, [])
-      const priorUserCount = messages.filter((m) => m.role === 'user').length
-      if (priorUserCount === 0) {
-        const title = generateSessionTitle(text)
-        await updateSessionTitle(sessionId, title)
-        await refreshHistoryList()
-      }
-    }
-
-    await requestReply({ text, nextMessages, sessionId })
+      await requestReply({ text, nextMessages, turnSession })
     } catch (e) {
       console.error('[concierge] handleSend', e)
       setError(friendlyErrorMessage(e))
