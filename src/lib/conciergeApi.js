@@ -93,7 +93,8 @@ function conciergeFetchError(err) {
  * passed on as it arrives (the app's fetch can read a reply while it downloads). The result returned
  * at the end is the same either way; a server with streaming off just replies in one piece.
  * @param {Record<string, unknown>} requestBody
- * @param {{ onText?: (delta: string) => void, onReset?: () => void }} [handlers]
+ * @param {{ onText?: (delta: string) => void, onVenue?: (venue: { venue_id: number|string, venueId: number|string, name: string }) => void, onReset?: () => void }} [handlers]
+ *   onVenue: a venue the text about to arrive names, so the name can be a link as soon as it shows
  *   onReset: discard what was shown so far (the answer is being rewritten, or the download failed)
  */
 export async function sendConciergeMessage(requestBody, handlers = {}) {

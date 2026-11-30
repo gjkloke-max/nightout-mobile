@@ -239,18 +239,26 @@ export default function ChatScreen() {
     // bubble being rebuilt. The server sends text that is already clean and that the finished
     // answer starts with, so nothing the user has read changes when the turn completes.
     let streamedText = ''
+    // Venues the server has said the text names, so each name is a link as soon as it appears. The
+    // finished message brings the final list and replaces these.
+    let streamedVenues = []
     const withoutStreamed = (list) => list.filter((m) => !m.streaming)
     const { data, error: err } = await sendConciergeMessage(body, {
       onText: (delta) => {
         streamedText += delta
         streamingRef.current = true
         const content = streamedText
-        setMessages((prev) => [...withoutStreamed(prev), { role: 'assistant', content, streaming: true }])
+        const venues = streamedVenues
+        setMessages((prev) => [...withoutStreamed(prev), { role: 'assistant', content, venues, streaming: true }])
+      },
+      onVenue: (venue) => {
+        streamedVenues = [...streamedVenues, venue]
       },
       // The answer is being rewritten, or its download failed: take the partial one down. The
       // spinner comes back, since the turn is still in progress.
       onReset: () => {
         streamedText = ''
+        streamedVenues = []
         streamingRef.current = false
         setMessages(withoutStreamed)
       },
