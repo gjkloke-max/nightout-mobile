@@ -86,3 +86,24 @@ export const supabase = supabaseUrl && supabaseAnonKey
       },
     })
   : null
+
+/**
+ * The signed-in user, read from the session stored on the device.
+ *
+ * `supabase.auth.getUser()` asks the sign-in service over the network every time it is called, so a
+ * helper that starts with it pays a whole extra round trip before its real query. A helper that only
+ * needs the user's id to filter its own query does not need that: the database checks the token on
+ * the query itself (row-level security), whoever the app believes is signed in.
+ *
+ * Use this for loading data. Keep `getUser()` where the answer must come from the server.
+ * @returns {Promise<import('@supabase/supabase-js').User|null>}
+ */
+export async function getSignedInUser() {
+  if (!supabase) return null
+  try {
+    const { data } = await supabase.auth.getSession()
+    return data?.session?.user ?? null
+  } catch {
+    return null
+  }
+}

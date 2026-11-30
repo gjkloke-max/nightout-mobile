@@ -1,4 +1,4 @@
-import { supabase } from '../lib/supabase'
+import { supabase, getSignedInUser } from '../lib/supabase'
 
 export const SUGGESTED_LIST_NAMES = [
   'Cozy Cafes',
@@ -15,7 +15,7 @@ export const SUGGESTED_LIST_NAMES = [
 
 export async function createList(listName, options = {}) {
   if (!supabase) return { data: null, error: { message: 'Not configured' } }
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getSignedInUser()
   if (!user) return { data: null, error: { message: 'User not authenticated' } }
   const name = (listName || '').trim()
   if (!name) return { data: null, error: { message: 'List name is required' } }
@@ -32,7 +32,7 @@ export async function createList(listName, options = {}) {
 
 export async function getUserLists() {
   if (!supabase) return { data: [], error: null }
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getSignedInUser()
   if (!user) return { data: null, error: { message: 'User not authenticated' } }
   const { data: lists, error: le } = await supabase
     .from('venue_list')
@@ -113,7 +113,7 @@ export async function getPublicListsForUser(profileUserId) {
 
 export async function getListWithItems(listId) {
   if (!supabase) return { data: null, error: { message: 'Not configured' } }
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getSignedInUser()
   if (!user) return { data: null, error: { message: 'User not authenticated' } }
   const { data: list, error: listError } = await supabase
     .from('venue_list')
@@ -182,7 +182,7 @@ export async function getListWithItems(listId) {
 
 export async function addVenueToList(listId, venueId, note = null) {
   if (!supabase) return { data: null, error: { message: 'Not configured' } }
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getSignedInUser()
   if (!user) return { data: null, error: { message: 'User not authenticated' } }
   const { data: list } = await supabase
     .from('venue_list')
@@ -228,7 +228,7 @@ export async function addVenuesToListBulk(targetListId, venueIds) {
  */
 export async function deleteList(listId) {
   if (!supabase) return { data: null, error: { message: 'Not configured' } }
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getSignedInUser()
   if (!user) return { data: null, error: { message: 'User not authenticated' } }
   const { error } = await supabase
     .from('venue_list')
@@ -240,7 +240,7 @@ export async function deleteList(listId) {
 
 export async function removeVenueFromList(listItemId) {
   if (!supabase) return { data: null, error: { message: 'Not configured' } }
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getSignedInUser()
   if (!user) return { data: null, error: { message: 'User not authenticated' } }
   const { data: item } = await supabase
     .from('venue_list_item')
@@ -261,7 +261,7 @@ export async function removeVenueFromList(listItemId) {
 
 export async function getListsForAddModal() {
   if (!supabase) return { data: [], error: null }
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getSignedInUser()
   if (!user) return { data: null, error: { message: 'User not authenticated' } }
   const { data: lists, error } = await supabase
     .from('venue_list')

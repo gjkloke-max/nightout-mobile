@@ -1,8 +1,8 @@
-import { supabase } from '../lib/supabase'
+import { supabase, getSignedInUser } from '../lib/supabase'
 
 export async function addFavorite(venueId) {
   if (!supabase) return { data: null, error: { message: 'Not configured' } }
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getSignedInUser()
   if (!user) return { data: null, error: { message: 'User not authenticated' } }
   const { data, error } = await supabase
     .from('user_favorite_venue')
@@ -14,7 +14,7 @@ export async function addFavorite(venueId) {
 
 export async function removeFavorite(venueId) {
   if (!supabase) return { data: null, error: { message: 'Not configured' } }
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getSignedInUser()
   if (!user) return { data: null, error: { message: 'User not authenticated' } }
   const { data, error } = await supabase
     .from('user_favorite_venue')
@@ -28,7 +28,7 @@ export async function removeFavorite(venueId) {
 
 export async function getFavoriteVenueIds() {
   if (!supabase) return []
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getSignedInUser()
   if (!user) return []
   const { data, error } = await supabase
     .from('user_favorite_venue')
@@ -40,7 +40,7 @@ export async function getFavoriteVenueIds() {
 
 export async function getUserFavorites() {
   if (!supabase) return { data: null, error: { message: 'Not configured' } }
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getSignedInUser()
   if (!user) return { data: null, error: { message: 'User not authenticated' } }
   const { data: favorites, error: fe } = await supabase
     .from('user_favorite_venue')

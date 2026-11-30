@@ -1,10 +1,8 @@
-import { supabase } from '../lib/supabase'
+import { supabase, getSignedInUser } from '../lib/supabase'
 
 export async function getActiveSession() {
   try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getSignedInUser()
     if (!user) {
       return { data: null, error: { message: 'User not authenticated' } }
     }
@@ -28,9 +26,7 @@ export async function getActiveSession() {
 
 export async function createNewSession(title = null) {
   try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getSignedInUser()
     if (!user) {
       return { data: null, error: { message: 'User not authenticated' } }
     }
@@ -59,9 +55,7 @@ export async function createNewSession(title = null) {
 
 export async function saveMessage(sessionId, role, content, venues = []) {
   try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getSignedInUser()
     if (!user) {
       return { data: null, error: { message: 'User not authenticated' } }
     }
@@ -94,9 +88,7 @@ export async function saveMessage(sessionId, role, content, venues = []) {
 
 export async function loadSessionMessages(sessionId) {
   try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getSignedInUser()
     if (!user) {
       return { data: null, error: { message: 'User not authenticated' } }
     }
@@ -139,9 +131,7 @@ export async function loadSessionMessages(sessionId) {
 
 export async function loadSession(sessionId) {
   try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getSignedInUser()
     if (!user) {
       return { data: null, error: { message: 'User not authenticated' } }
     }
@@ -171,9 +161,7 @@ export async function loadSession(sessionId) {
 
 export async function loadChatHistory(limit = 50) {
   try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getSignedInUser()
     if (!user) {
       return { data: null, error: { message: 'User not authenticated' } }
     }
@@ -197,9 +185,7 @@ export async function loadChatHistory(limit = 50) {
 
 export async function deleteSession(sessionId) {
   try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getSignedInUser()
     if (!user) {
       return { data: null, error: { message: 'User not authenticated' } }
     }
@@ -222,9 +208,7 @@ export async function deleteSession(sessionId) {
 
 export async function updateSessionTitle(sessionId, title) {
   try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getSignedInUser()
     if (!user) {
       return { data: null, error: { message: 'User not authenticated' } }
     }

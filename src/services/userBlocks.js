@@ -10,7 +10,7 @@
  * Blocks are bidirectional. One row records who pressed the button, but neither party sees the
  * other afterwards, so every read here matches both columns.
  */
-import { supabase } from '../lib/supabase'
+import { supabase, getSignedInUser } from '../lib/supabase'
 
 /**
  * Everyone the viewer cannot see, in either direction.
@@ -130,9 +130,7 @@ export async function unblockUser(blockedUserId) {
  * @param {string} otherUserId
  */
 export async function getBlockState(otherUserId) {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const user = await getSignedInUser()
   if (!user || !otherUserId) return { blocked: false, canUnblock: false }
   const { data, error } = await supabase
     .from('user_block')
