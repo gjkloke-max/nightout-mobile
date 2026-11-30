@@ -62,6 +62,8 @@ export default function VenueProfileScreen() {
   const [loadingMoreReviews, setLoadingMoreReviews] = useState(false)
   const [hasMoreReviews, setHasMoreReviews] = useState(false)
   const reviewsNextOffsetRef = useRef(0)
+  /** The venue whose reviews are on screen, so a refresh of the same venue does not blank the list. */
+  const reviewsLoadedForRef = useRef(null)
   const [favoriteVenueIds, setFavoriteVenueIds] = useState(new Set())
   const [togglingFavorite, setTogglingFavorite] = useState(null)
   const [addToListVenue, setAddToListVenue] = useState(null)
@@ -73,18 +75,24 @@ export default function VenueProfileScreen() {
     let cancelled = false
     setLoading(true)
     setVenue(null)
-    fetchVenueById(venueId).then(async ({ data, error }) => {
-      if (cancelled) return
-      if (error || !data) {
+    // The venue and its tags do not depend on each other, so they are asked for together: the page
+    // waits for the slower of the two instead of one after the other.
+    Promise.all([fetchVenueById(venueId), fetchVenueCrowdSentimentTags(venueId).catch(() => [])])
+      .then(([{ data, error }, crowdSentimentTags]) => {
+        if (cancelled) return
+        if (error || !data) {
+          setVenue(null)
+          setLoading(false)
+          return
+        }
+        setVenue({ ...data, crowd_sentiment_tags: crowdSentimentTags })
+        setLoading(false)
+      })
+      .catch(() => {
+        if (cancelled) return
         setVenue(null)
         setLoading(false)
-        return
-      }
-      const crowdSentimentTags = await fetchVenueCrowdSentimentTags(venueId)
-      if (cancelled) return
-      setVenue({ ...data, crowd_sentiment_tags: crowdSentimentTags })
-      setLoading(false)
-    })
+      })
     return () => {
       cancelled = true
     }
@@ -98,7 +106,10 @@ export default function VenueProfileScreen() {
 
   const reloadReviews = useCallback(async () => {
     if (!venueId || !supabase) return
-    setLoadingReviews(true)
+    // The first load for a venue shows "Loading reviews...". A later one (coming back to the page,
+    // or after a review was written) refreshes behind the list that is already on screen.
+    const firstLoad = reviewsLoadedForRef.current !== venueId
+    if (firstLoad) setLoadingReviews(true)
     reviewsNextOffsetRef.current = 0
 
     const userReviewQuery =
@@ -111,16 +122,28 @@ export default function VenueProfileScreen() {
             .limit(1)
         : Promise.resolve({ data: [], error: null })
 
-    const [{ count }, { data: rows, error: rowsError }, { data: ownRows, error: ownError }] =
+    // The rating and tags can change when a review is written, so a later load reads them again,
+    // alongside the reviews. The first load does not: the page itself is loading both right now.
+    const ratingAndTags = firstLoad
+      ? Promise.resolve(null)
+      : Promise.all([
+          supabase.from('venue').select('rating10, rating_count').eq('venue_id', venueId).maybeSingle(),
+          fetchVenueCrowdSentimentTags(venueId),
+        ]).catch(() => null)
+
+    const [[{ count }, { data: rows, error: rowsError }, { data: ownRows, error: ownError }], refreshed] =
       await Promise.all([
-        supabase
-          .from('venue_review')
-          .select('*', { count: 'exact', head: true })
-          .eq('venue_id', venueId),
-        reviewOrder(
-          supabase.from('venue_review').select(REVIEW_SELECT).eq('venue_id', venueId)
-        ).range(0, REVIEWS_PAGE_SIZE - 1),
-        userReviewQuery,
+        Promise.all([
+          supabase
+            .from('venue_review')
+            .select('*', { count: 'exact', head: true })
+            .eq('venue_id', venueId),
+          reviewOrder(
+            supabase.from('venue_review').select(REVIEW_SELECT).eq('venue_id', venueId)
+          ).range(0, REVIEWS_PAGE_SIZE - 1),
+          userReviewQuery,
+        ]),
+        ratingAndTags,
       ])
 
     if (rowsError) console.error('[VenueProfile] review fetch failed:', rowsError.message)
@@ -130,29 +153,26 @@ export default function VenueProfileScreen() {
     setTotalReviewCount(total)
 
     const list = rows || []
+    const ownList = ownRows || []
     reviewsNextOffsetRef.current = list.length
-    const merged = await mergeReviewsWithProfiles(list)
+    // The reviewers' names for the page of reviews and for the user's own review, together.
+    const [merged, ownMergedList] = await Promise.all([
+      mergeReviewsWithProfiles(list),
+      ownList.length ? mergeReviewsWithProfiles(ownList) : Promise.resolve([]),
+    ])
     setVenueReviews(merged)
     setHasMoreReviews(total > merged.length)
+    setUserReview(ownMergedList[0] || null)
 
-    const ownList = ownRows || []
-    if (ownList.length) {
-      const [ownMerged] = await mergeReviewsWithProfiles(ownList)
-      setUserReview(ownMerged || null)
-    } else {
-      setUserReview(null)
+    if (refreshed) {
+      const [{ data: venueRatings }, crowdSentimentTags] = refreshed
+      setVenue((prev) => {
+        if (!prev) return prev
+        const base = venueRatings ? { ...prev, ...venueRatings } : prev
+        return crowdSentimentTags ? { ...base, crowd_sentiment_tags: crowdSentimentTags } : base
+      })
     }
-
-    const [{ data: venueRatings }, crowdSentimentTags] = await Promise.all([
-      supabase.from('venue').select('rating10, rating_count').eq('venue_id', venueId).maybeSingle(),
-      fetchVenueCrowdSentimentTags(venueId),
-    ])
-
-    setVenue((prev) => {
-      if (!prev) return prev
-      const base = venueRatings ? { ...prev, ...venueRatings } : prev
-      return crowdSentimentTags ? { ...base, crowd_sentiment_tags: crowdSentimentTags } : base
-    })
+    reviewsLoadedForRef.current = venueId
     setLoadingReviews(false)
   }, [venueId, user?.id])
 

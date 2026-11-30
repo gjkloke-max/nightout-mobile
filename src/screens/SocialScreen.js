@@ -186,8 +186,21 @@ export default function SocialScreen() {
     root?.navigate?.('FriendProfile', { userId: targetUserId })
   }
 
-  const handleLikeChange = () => {
-    loadFeed()
+  /**
+   * A card has already shown its own like or unlike. Keep the feed's copy in step with it, instead
+   * of downloading the whole feed again for one tap.
+   */
+  const handleLikeChange = (reviewId, delta) => {
+    const me = user?.id
+    if (!me || reviewId == null) return
+    setFeed((prev) =>
+      (prev || []).map((post) => {
+        if (post.venue_review_id !== reviewId) return post
+        const others = (post.likedBy || []).filter((id) => id !== me)
+        const likedBy = delta > 0 ? [...others, me] : others
+        return { ...post, likedBy, likeCount: likedBy.length }
+      })
+    )
   }
 
   const openDmHome = () => {

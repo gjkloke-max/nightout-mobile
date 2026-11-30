@@ -55,11 +55,16 @@ function aggregateMentionsByVenueId(rows) {
 
 /**
  * Venues in the trending pool (venue.trending_rank), refreshed by food-media scraper.
- * Same behavior as web `src/services/trendingVenues.js`.
+ *
+ * The web version (`src/services/trendingVenues.js`) also loads each venue's press mentions. Nothing
+ * in this app shows them, and loading them made the Trending list wait for a second request covering
+ * a hundred venues, so they are loaded only when asked for (`withMentions`). Without them every item
+ * has `mentionCount: 0` and `mentions: []`.
  * @param {number} limit
+ * @param {{ withMentions?: boolean }} [options]
  * @returns {Promise<Array<{ venue, mentionCount, mentions }>>}
  */
-export async function getTrendingVenues(limit = TRENDING_DISPLAY_LIMIT_DEFAULT) {
+export async function getTrendingVenues(limit = TRENDING_DISPLAY_LIMIT_DEFAULT, { withMentions = false } = {}) {
   const { data: rankedVenues, error: venueError } = await supabase
     .from('venue')
     .select(VENUE_SELECT)
@@ -76,6 +81,7 @@ export async function getTrendingVenues(limit = TRENDING_DISPLAY_LIMIT_DEFAULT) 
   const openRanked = (rankedVenues || []).filter((v) => !isVenueExcludedFromDiscoverySearch(v))
   const displayVenues = openRanked.slice(0, limit)
   if (displayVenues.length === 0) return []
+  if (!withMentions) return displayVenues.map((venue) => ({ venue, mentionCount: 0, mentions: [] }))
 
   const venueIds = displayVenues.map((v) => v.venue_id)
 

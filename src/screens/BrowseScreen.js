@@ -139,6 +139,18 @@ function regionForVenueMap(venues) {
 
 const SEARCH_PLACEHOLDER = "Try 'best date night' or 'cozy cafe'..."
 
+/** How long a Browse list (Trending, What's New, Top Lists) is shown again without reloading it. */
+const BROWSE_LIST_FRESH_MS = 5 * 60 * 1000
+
+/** Same saved preferences as before? Compared by content, since each read builds a new object. */
+function samePreferences(a, b) {
+  try {
+    return JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+  } catch {
+    return false
+  }
+}
+
 /** The device location, only when location access is already allowed — searching never prompts. */
 async function grantedDeviceLocation() {
   try {
@@ -197,12 +209,20 @@ export default function BrowseScreen() {
   const [topListsLoading, setTopListsLoading] = useState(false)
   const [topListsError, setTopListsError] = useState(null)
 
+  /**
+   * When each Browse list last loaded. Picking a tab again within BROWSE_LIST_FRESH_MS shows what is
+   * already there instead of downloading the same list again; pulling down to refresh always reloads.
+   */
+  const listLoadedAtRef = useRef({ trending: 0, newVenues: 0, topLists: 0 })
+  const isListFresh = (key) => Date.now() - listLoadedAtRef.current[key] < BROWSE_LIST_FRESH_MS
+
   const loadTrending = useCallback(async () => {
     setTrendingLoading(true)
     setTrendingError(null)
     try {
       const data = await getTrendingVenues()
       setTrendingItems(data)
+      if (data.length) listLoadedAtRef.current.trending = Date.now()
     } catch (e) {
       setTrendingError(e?.message || 'Failed to load trending venues')
       setTrendingItems([])
@@ -218,6 +238,7 @@ export default function BrowseScreen() {
     try {
       const data = await getNewVenues()
       setNewVenueItems(data)
+      if (data.length) listLoadedAtRef.current.newVenues = Date.now()
     } catch (e) {
       setNewVenueError(e?.message || 'Failed to load new venues')
       setNewVenueItems([])
@@ -229,8 +250,8 @@ export default function BrowseScreen() {
 
   useEffect(() => {
     if (mainTab !== 'trending') return
-    loadTrending()
-    loadNewVenues()
+    if (!isListFresh('trending')) loadTrending()
+    if (!isListFresh('newVenues')) loadNewVenues()
   }, [mainTab, loadTrending, loadNewVenues])
 
   const loadTopLists = useCallback(async () => {
@@ -239,6 +260,7 @@ export default function BrowseScreen() {
     try {
       const data = await getPublishedTopListSections()
       setTopListsSections(data)
+      if (data.length) listLoadedAtRef.current.topLists = Date.now()
     } catch (e) {
       setTopListsError(e?.message || 'Failed to load top lists')
       setTopListsSections([])
@@ -249,29 +271,40 @@ export default function BrowseScreen() {
 
   useEffect(() => {
     if (mainTab !== 'popularLists') return
-    loadTopLists()
+    if (!isListFresh('topLists')) loadTopLists()
   }, [mainTab, loadTopLists])
 
   const forYouPrefsRequestRef = useRef(0)
+  /** The user whose preferences have been read at least once. */
+  const forYouPrefsUserRef = useRef(null)
+  /** The saved home as last read (when the tab came into view), so a search does not read it again. */
+  const browseHomeRef = useRef(null)
   const loadForYouPrefsAndHome = useCallback(async () => {
     const requestId = ++forYouPrefsRequestRef.current
     if (!user?.id) {
+      forYouPrefsUserRef.current = null
+      browseHomeRef.current = null
       setBrowseHomeNeighborhoodName(null)
       setForYouUserPreferences(null)
       setForYouPrefsReady(true)
       return
     }
-    setForYouPrefsReady(false)
+    // Only the first read for a user holds For You back. Coming back to the tab checks again behind
+    // what is already showing, and reloads the recommendations only if something actually changed.
+    if (forYouPrefsUserRef.current !== user.id) setForYouPrefsReady(false)
     try {
       const [loc, prefs] = await Promise.all([
         getUserHomeLocation(user.id),
         loadUserPreferencesForSearch(user.id),
       ])
       if (forYouPrefsRequestRef.current !== requestId) return
+      forYouPrefsUserRef.current = user.id
+      browseHomeRef.current = loc
       setBrowseHomeNeighborhoodName(loc.homeNeighborhoodName ?? null)
-      setForYouUserPreferences(prefs)
+      setForYouUserPreferences((prev) => (samePreferences(prev, prefs) ? prev : prefs))
     } catch {
       if (forYouPrefsRequestRef.current !== requestId) return
+      browseHomeRef.current = null
       setBrowseHomeNeighborhoodName(null)
       setForYouUserPreferences(null)
     } finally {
@@ -356,8 +389,9 @@ export default function BrowseScreen() {
 
     try {
       // "Near me" needs a place to be near: the device location if allowed, else the saved home.
+      // The home was read when this tab came into view; it is read here only if that has not arrived.
       const [userHome, userLocation] = await Promise.all([
-        user?.id ? getUserHomeLocation(user.id).catch(() => null) : null,
+        user?.id ? browseHomeRef.current || getUserHomeLocation(user.id).catch(() => null) : null,
         grantedDeviceLocation(),
       ])
       const { data: apiRows, error: apiErr } = await bm25Search({

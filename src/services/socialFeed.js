@@ -19,14 +19,13 @@ function authorFromProfiles(profilesById, userId) {
 
 export async function getSocialFeed(userId, limit = 30) {
   if (!userId || !supabase) return []
-  const { data: following } = await supabase
-    .from('user_follows')
-    .select('followed_user_id')
-    .eq('follower_user_id', userId)
-  const followedIds = (following || []).map((r) => r.followed_user_id)
   // A block outranks a follow: if either of you blocked the other, their content leaves the feed
-  // even though the follow row still exists.
-  const blockedIds = await getBlockedUserIds(userId)
+  // even though the follow row still exists. The two reads do not depend on each other.
+  const [{ data: following }, blockedIds] = await Promise.all([
+    supabase.from('user_follows').select('followed_user_id').eq('follower_user_id', userId),
+    getBlockedUserIds(userId),
+  ])
+  const followedIds = (following || []).map((r) => r.followed_user_id)
   const authorIds = [...new Set([userId, ...followedIds])].filter((id) => !blockedIds.has(id))
 
   const { data: reviews, error } = await supabase
@@ -74,9 +73,14 @@ export async function getSocialFeed(userId, limit = 30) {
   // perfectly visible.
   const visibleComments = (commentsRes.data || []).filter((c) => !blockedIds.has(c.user_id))
   visibleComments.forEach((c) => commenterIds.add(c.user_id))
-  const commenterProfiles = commenterIds.size
-    ? await supabase.from('profiles').select('id, first_name, last_name, avatar_url, username').in('id', [...commenterIds])
-    : { data: [] }
+  // Who wrote the comments, and the likes on every comment in the feed, together. The likes used to
+  // be asked for one review at a time, each waiting for the one before.
+  const [commenterProfiles, likedComments] = await Promise.all([
+    commenterIds.size
+      ? supabase.from('profiles').select('id, first_name, last_name, avatar_url, username').in('id', [...commenterIds])
+      : { data: [] },
+    enrichCommentsWithLikes(visibleComments, userId),
+  ])
   const commenterById = profilesByIdMap(commenterProfiles.data)
 
   const profilesById = profilesByIdMap(profilesRes.data)
@@ -86,7 +90,7 @@ export async function getSocialFeed(userId, limit = 30) {
     likesByReview[l.review_id].push(l.user_id)
   })
   const commentsByReview = {}
-  visibleComments.forEach((c) => {
+  likedComments.forEach((c) => {
     if (!commentsByReview[c.review_id]) commentsByReview[c.review_id] = []
     commentsByReview[c.review_id].push({
       ...c,
@@ -103,8 +107,7 @@ export async function getSocialFeed(userId, limit = 30) {
   for (const r of reviews || []) {
     const venue = Array.isArray(r.venue) ? r.venue[0] : r.venue
     const uid = r.user_id
-    const rawComments = commentsByReview[r.venue_review_id] || []
-    const comments = await enrichCommentsWithLikes(rawComments, userId)
+    const comments = commentsByReview[r.venue_review_id] || []
     out.push({
       ...r,
       venue,

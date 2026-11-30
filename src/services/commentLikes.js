@@ -5,15 +5,24 @@
 import { supabase } from '../lib/supabase'
 import { onCommentLiked } from './notificationHandlers'
 
+/** Ids per request: keeps the request address short however many comments are asked about. */
+const LIKES_CHUNK = 100
+
+/**
+ * Add `likeCount` and `likedByViewer` to each comment. Takes any number of comments, from any number
+ * of reviews, in one go: a caller with a whole feed should pass them all at once, not review by review.
+ */
 export async function enrichCommentsWithLikes(comments, viewerUserId) {
   if (!comments?.length || !supabase) return comments
   const ids = comments.map((c) => c.id).filter(Boolean)
   if (!ids.length) return comments
 
-  const { data: rows } = await supabase
-    .from('review_comment_likes')
-    .select('comment_id, user_id')
-    .in('comment_id', ids)
+  const parts = []
+  for (let i = 0; i < ids.length; i += LIKES_CHUNK) parts.push(ids.slice(i, i + LIKES_CHUNK))
+  const results = await Promise.all(
+    parts.map((part) => supabase.from('review_comment_likes').select('comment_id, user_id').in('comment_id', part))
+  )
+  const rows = results.flatMap((r) => r.data || [])
 
   const countBy = {}
   const likedByViewer = new Set()
