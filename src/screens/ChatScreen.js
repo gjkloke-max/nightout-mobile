@@ -50,6 +50,11 @@ import {
 } from '../utils/chatHistory'
 import { colors, fontSizes, spacing, fontFamilies } from '../theme'
 
+// Space under the last message, and the gap left above a just-sent message when it is brought to
+// the top of the screen. The height given to the turn being answered is worked out from both.
+const LIST_BOTTOM_PADDING = spacing.lg
+const ANCHOR_TOP_GAP = spacing.sm
+
 const SUGGESTED_PROMPTS = [
   'Date night nearby',
   'Best cocktails',
@@ -171,27 +176,53 @@ export default function ChatScreen() {
   }, [historyOpen, user?.id, refreshHistoryList])
 
   /**
-   * An answer shown while it is still being written (the last message, marked `streaming`). It grows
-   * many times a second, so the list follows it without animation, and only while the reader is at
-   * the bottom: someone who has scrolled up to re-read is left where they are.
+   * Where the list sits during a turn. When a message is sent it moves to the top of the screen and
+   * stays there: the answer is written beneath it and the reader scrolls down when they want to.
+   * Nothing follows the answer as it grows, so the question is never pushed off the screen.
+   *
+   * `anchorIndex` is the position of that message in `messages`, or null when no turn has been sent
+   * since the chat was opened (a saved chat opens at its end, as before). For a short answer to
+   * leave the message at the top there has to be room to scroll that far, so the turn being
+   * answered is given at least the height of the visible list (see `turnMinHeight`).
    */
-  const streamingRef = useRef(false)
-  const nearBottomRef = useRef(true)
-  const followContent = () => {
-    if (streamingRef.current && !nearBottomRef.current) return
-    scrollRef.current?.scrollToEnd({ animated: !streamingRef.current })
+  const [anchorIndex, setAnchorIndex] = useState(null)
+  const [listHeight, setListHeight] = useState(0)
+  const pendingAnchorRef = useRef(false)
+  const turnMinHeight = Math.max(0, listHeight - LIST_BOTTOM_PADDING - ANCHOR_TOP_GAP)
+
+  const anchorTurn = (index) => {
+    pendingAnchorRef.current = true
+    setAnchorIndex(index)
   }
-  const handleScroll = (e) => {
-    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
-    nearBottomRef.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 160
+  const handleAnchoredTurnLayout = (e) => {
+    // Once per sent message, when its turn first appears. Later layouts are the answer growing.
+    if (!pendingAnchorRef.current) return
+    pendingAnchorRef.current = false
+    const y = Math.max(0, e.nativeEvent.layout.y - ANCHOR_TOP_GAP)
+    requestAnimationFrame(() => scrollRef.current?.scrollTo({ y, animated: true }))
+  }
+
+  const followContent = () => {
+    if (anchorIndex != null) return
+    scrollRef.current?.scrollToEnd({ animated: true })
   }
 
   useEffect(() => {
-    // While an answer streams, the list's own size changes drive the scrolling (followContent).
-    if (messages.length > 0 && !messages[messages.length - 1]?.streaming) {
+    if (anchorIndex == null && messages.length > 0) {
       scrollRef.current?.scrollToEnd({ animated: true })
     }
-  }, [messages])
+  }, [messages, anchorIndex])
+
+  /**
+   * Messages grouped into turns: a user message and everything said in reply to it. Each turn is
+   * one block in the list, keyed by where it starts, so a turn already on screen is not rebuilt
+   * when the next one is added.
+   */
+  const turns = []
+  messages.forEach((msg, index) => {
+    if (msg.role === 'user' || turns.length === 0) turns.push({ start: index, items: [] })
+    turns[turns.length - 1].items.push({ msg, index })
+  })
 
 
   const showLanding = !messages.some((m) => m.role === 'user')
@@ -246,7 +277,6 @@ export default function ChatScreen() {
     const { data, error: err } = await sendConciergeMessage(body, {
       onText: (delta) => {
         streamedText += delta
-        streamingRef.current = true
         const content = streamedText
         const venues = streamedVenues
         setMessages((prev) => [...withoutStreamed(prev), { role: 'assistant', content, venues, streaming: true }])
@@ -259,11 +289,9 @@ export default function ChatScreen() {
       onReset: () => {
         streamedText = ''
         streamedVenues = []
-        streamingRef.current = false
         setMessages(withoutStreamed)
       },
     })
-    streamingRef.current = false
 
     if (err) {
       setMessages(withoutStreamed)
@@ -341,6 +369,8 @@ export default function ChatScreen() {
     const userMessage = { role: 'user', content: text }
     const nextMessages = [...messages, userMessage]
     setMessages(nextMessages)
+    // Bring this message to the top of the screen; the answer is written below it.
+    anchorTurn(nextMessages.length - 1)
     setLoading(true)
 
     try {
@@ -413,6 +443,7 @@ export default function ChatScreen() {
       if (newSession) {
         setCurrentSessionId(newSession.chat_session_id)
         setMessages([])
+        setAnchorIndex(null)
         setInput('')
         setError(null)
         setRetryTurn(null)
@@ -430,6 +461,8 @@ export default function ChatScreen() {
       setLoading(true)
       const { data: sessionData, error } = await loadSession(sessionId)
       if (!error && sessionData?.messages) {
+        // A saved chat opens at its end; the next message sent in it is anchored again.
+        setAnchorIndex(null)
         setMessages(sessionData.messages)
         setCurrentSessionId(sessionId)
         setHistoryOpen(false)
@@ -578,15 +611,14 @@ export default function ChatScreen() {
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingBottom: spacing.lg,
+            paddingBottom: LIST_BOTTOM_PADDING,
             paddingTop: showLanding ? spacing['2xl'] : spacing.md,
           },
         ]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
         onContentSizeChange={followContent}
-        onScroll={handleScroll}
-        scrollEventThrottle={64}
+        onLayout={(e) => setListHeight(e.nativeEvent.layout.height)}
       >
         {showLanding ? (
           <View style={styles.landing}>
@@ -612,47 +644,60 @@ export default function ChatScreen() {
           </View>
         ) : (
           <>
-            {messages.map((msg, i) => (
-              <View
-                key={i}
-                style={[styles.messageRow, msg.role === 'user' ? styles.messageUser : styles.messageAssistant]}
-              >
-                <View style={[styles.bubble, msg.role === 'user' ? styles.bubbleUser : styles.bubbleAssistant]}>
-                  {msg.role === 'user' ? (
-                    <Text
-                      style={[styles.bubbleText, styles.bubbleTextUser]}
+            {turns.map((turn, t) => {
+              const isLastTurn = t === turns.length - 1
+              const anchored = isLastTurn && anchorIndex === turn.start
+              return (
+                <View
+                  key={`turn-${turn.start}`}
+                  collapsable={false}
+                  style={anchored && turnMinHeight > 0 ? { minHeight: turnMinHeight } : null}
+                  onLayout={anchored ? handleAnchoredTurnLayout : undefined}
+                >
+                  {turn.items.map(({ msg, index }) => (
+                    <View
+                      key={index}
+                      style={[styles.messageRow, msg.role === 'user' ? styles.messageUser : styles.messageAssistant]}
                     >
-                      {msg.content}
-                    </Text>
-                  ) : (
-                    <ConciergeLinkedText
-                      content={msg.content}
-                      venues={msg.venues}
-                      textStyle={[styles.bubbleText, styles.bubbleTextAssistant]}
-                      linkStyle={styles.conciergeVenueLink}
-                      onVenuePress={(venueId) => {
-                        const root = navigation.getParent()?.getParent?.()
-                        root?.navigate?.('VenueProfile', { venueId })
-                      }}
-                    />
-                  )}
+                      <View style={[styles.bubble, msg.role === 'user' ? styles.bubbleUser : styles.bubbleAssistant]}>
+                        {msg.role === 'user' ? (
+                          <Text
+                            style={[styles.bubbleText, styles.bubbleTextUser]}
+                          >
+                            {msg.content}
+                          </Text>
+                        ) : (
+                          <ConciergeLinkedText
+                            content={msg.content}
+                            venues={msg.venues}
+                            textStyle={[styles.bubbleText, styles.bubbleTextAssistant]}
+                            linkStyle={styles.conciergeVenueLink}
+                            onVenuePress={(venueId) => {
+                              const root = navigation.getParent()?.getParent?.()
+                              root?.navigate?.('VenueProfile', { venueId })
+                            }}
+                          />
+                        )}
+                      </View>
+                      {msg.role === 'assistant' && msg.traceId ? <ConciergeFeedback traceId={msg.traceId} /> : null}
+                    </View>
+                  ))}
+                  {isLastTurn && loading && !messages[messages.length - 1]?.streaming ? (
+                    <View style={[styles.messageRow, styles.messageAssistant]}>
+                      <View style={styles.bubble}>
+                        <ActivityIndicator
+                          size="small"
+                          color={colors.browseAccent}
+                          style={styles.loadingSpinner}
+                          accessibilityLabel="Loading"
+                        />
+                      </View>
+                    </View>
+                  ) : null}
+                  {isLastTurn ? renderError() : null}
                 </View>
-                {msg.role === 'assistant' && msg.traceId ? <ConciergeFeedback traceId={msg.traceId} /> : null}
-              </View>
-            ))}
-            {loading && !messages[messages.length - 1]?.streaming ? (
-              <View style={[styles.messageRow, styles.messageAssistant]}>
-                <View style={styles.bubble}>
-                  <ActivityIndicator
-                    size="small"
-                    color={colors.browseAccent}
-                    style={styles.loadingSpinner}
-                    accessibilityLabel="Loading"
-                  />
-                </View>
-              </View>
-            ) : null}
-            {renderError()}
+              )
+            })}
           </>
         )}
       </ScrollView>
