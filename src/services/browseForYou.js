@@ -58,8 +58,14 @@ export function buildForYouSearchQuery(homeNeighborhoodName) {
   return 'restaurants in Chicago'
 }
 
+/**
+ * The server builds a list per saved preference around the saved home, so it is sent the home's
+ * coordinates (`userHome`). The neighborhood name still goes too: a server without that list, or a
+ * home with no coordinates, falls back to it.
+ */
 export async function getBrowseForYouVenues({
   homeNeighborhoodName = null,
+  userHome = null,
   userPreferences = null,
   limit = FOR_YOU_RESULT_LIMIT,
 } = {}) {
@@ -84,6 +90,7 @@ export async function getBrowseForYouVenues({
     userPreferences,
     forYouBrowse: true,
     effectiveNeighborhood,
+    userHome,
   })
 
   if (apiErr) {

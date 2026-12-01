@@ -336,6 +336,8 @@ export default function BrowseScreen() {
     try {
       const { items, error, locked } = await getBrowseForYouVenues({
         homeNeighborhoodName: browseHomeNeighborhoodName,
+        // Read with the neighborhood name above, so it is the same home.
+        userHome: browseHomeRef.current,
         userPreferences: forYouUserPreferences,
       })
       if (locked) {
@@ -1000,7 +1002,7 @@ export default function BrowseScreen() {
               <Text style={styles.lockedTitle}>For You is locked</Text>
               <Text style={styles.lockedText}>
                 {user?.id
-                  ? 'Select your food, vibe, and dietary preferences to unlock personalized recommendations in your home neighborhood.'
+                  ? 'Select your food, vibe, and dietary preferences to unlock personalized recommendations near your home.'
                   : 'Sign in and select your preferences to unlock personalized recommendations.'}
               </Text>
               {user?.id ? (
