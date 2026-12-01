@@ -2,7 +2,6 @@ import { useEffect } from 'react'
 import { View, ActivityIndicator } from 'react-native'
 import { StatusBar } from 'expo-status-bar'
 import * as WebBrowser from 'expo-web-browser'
-import Constants from 'expo-constants'
 import { NavigationContainer } from '@react-navigation/native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { useFonts } from 'expo-font'
@@ -52,36 +51,16 @@ function AppContent() {
   )
 }
 
-/** Deep-link prefixes without importing expo-linking (avoids Metro resolve issues on some installs). */
-function getLinkingPrefixes() {
-  const prefixes = ['nightout://']
-  const hostUri = Constants.expoConfig?.hostUri
-  if (hostUri) {
-    const host = hostUri.split('/')[0]
-    prefixes.push(`exp://${host}`)
-  }
-  return prefixes
-}
-
-const linking = {
-  prefixes: getLinkingPrefixes(),
-  config: {
-    screens: {
-      VenueProfile: {
-        path: 'venue/:venueId',
-        parse: {
-          venueId: (id) => String(id),
-        },
-      },
-    },
-  },
-}
-
+// Links that open the app (a shared list, top list or venue, as a web address or nightout://) are
+// handled by useIncomingLinks, called from AppNavigator, not by NavigationContainer's `linking`.
+// That option can only open a screen that is mounted, and someone following a shared link is often
+// signed out; and with both in place a signed-in tap on nightout://venue/<id> would open the venue
+// twice.
 export default function App() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
-        <NavigationContainer ref={navigationRef} linking={linking}>
+        <NavigationContainer ref={navigationRef}>
           <AppContent />
         </NavigationContainer>
       </AuthProvider>

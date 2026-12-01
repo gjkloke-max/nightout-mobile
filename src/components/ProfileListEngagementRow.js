@@ -10,6 +10,7 @@ import {
   pressOpacity,
   hitSlop,
 } from '../theme'
+import { buildListShareMessage } from '../utils/listShare'
 
 /** Like + share for list rows on friend profile (matches web ProfileListEngagementRow). */
 export default function ProfileListEngagementRow({
@@ -26,7 +27,7 @@ export default function ProfileListEngagementRow({
     if (!shareUrl) return
     try {
       await Share.share({
-        message: shareTitle ? `${shareTitle} — ${shareUrl}` : shareUrl,
+        message: `${buildListShareMessage({ listName: shareTitle, isOwn: false })}\n\n${shareUrl}`,
         title: shareTitle || 'List',
       })
     } catch {

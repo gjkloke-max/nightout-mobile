@@ -7,7 +7,6 @@ import {
   Pressable,
   ActivityIndicator,
   Image,
-  Share,
   Alert,
   Modal,
 } from 'react-native'
@@ -25,7 +24,7 @@ import { deriveBrowseTagPair } from '../utils/browseVenueTags'
 import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 import AddVenuesToListModal from '../components/AddVenuesToListModal'
 import SavePlacesToListModal from '../components/SavePlacesToListModal'
-import { config } from '../lib/config'
+import { shareList } from '../utils/listShare'
 import { colors, fontSizes, fontFamilies, spacing, borderRadius } from '../theme'
 
 /** Content height reserved below safe area so the hero sits under the icon row (not under the frosted bar) */
@@ -140,17 +139,15 @@ export default function ListDetailScreen() {
   }
 
   const handleShare = async () => {
-    const path = `/lists/${listId}`
-    const url = config.webAppUrl ? `${config.webAppUrl.replace(/\/$/, '')}${path}` : path
-    try {
-      await Share.share({
-        message: list?.list_name ? `${list.list_name} — ${url}` : url,
-        title: list?.list_name || 'List',
-      })
-    } catch {
-      /* cancelled */
-    }
     setMenuOpen(false)
+    const result = await shareList({
+      listId,
+      listName: list?.list_name,
+      isOwn: Boolean(user?.id && list?.user_id === user.id),
+      visibility: list?.list_visibility,
+    })
+    // Sharing a private list offers to make it public; keep this screen's copy in step.
+    if (result.visibility) setList((prev) => (prev ? { ...prev, list_visibility: result.visibility } : prev))
   }
 
   const handleDeleteList = () => {
@@ -191,7 +188,8 @@ export default function ListDetailScreen() {
   if (!list) {
     return (
       <View style={styles.center}>
-        <Text style={styles.error}>List not found</Text>
+        {/* A shared link can lead here: the list was deleted, or its owner keeps it private. */}
+        <Text style={styles.error}>This list is private or no longer exists.</Text>
         <Pressable style={styles.backBtn} onPress={() => navigation.goBack()}>
           <Text style={styles.backBtnText}>Go back</Text>
         </Pressable>

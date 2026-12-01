@@ -240,6 +240,24 @@ export async function deleteList(listId) {
   return { data: { success: !error }, error }
 }
 
+/**
+ * Change who can see a list owned by the current user.
+ * @param {number|string} listId
+ * @param {'private'|'followers'|'public'} visibility
+ */
+export async function setListVisibility(listId, visibility) {
+  if (!supabase) return { data: null, error: { message: 'Not configured' } }
+  if (!['private', 'followers', 'public'].includes(visibility)) return { data: null, error: { message: 'Unknown visibility' } }
+  const user = await getSignedInUser()
+  if (!user) return { data: null, error: { message: 'User not authenticated' } }
+  const { error } = await supabase
+    .from('venue_list')
+    .update({ list_visibility: visibility })
+    .eq('list_id', listId)
+    .eq('user_id', user.id)
+  return { data: { success: !error }, error }
+}
+
 export async function removeVenueFromList(listItemId) {
   if (!supabase) return { data: null, error: { message: 'Not configured' } }
   const user = await getSignedInUser()

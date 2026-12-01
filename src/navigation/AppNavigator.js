@@ -4,6 +4,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { colors, fontSizes, fontFamilies } from '../theme'
 import { useAuth } from '../contexts/AuthContext'
 import { usePushNotifications } from '../hooks/usePushNotifications'
+import { useIncomingLinks } from '../hooks/useIncomingLinks'
 import TabNavigator from './TabNavigator'
 import AuthStackNavigator from './AuthStackNavigator'
 import OnboardingStackNavigator from './OnboardingStackNavigator'
@@ -70,6 +71,8 @@ export default function AppNavigator() {
   const onboardingIncomplete = !profile || profile.onboarding_completed !== true
   const mainAppReady = !loading && !!user && !onboardingIncomplete
   usePushNotifications({ userId: user?.id, mainAppReady })
+  // A shared list link: opened now, or kept until the person has signed up and finished onboarding.
+  useIncomingLinks({ userId: user?.id, mainAppReady })
 
   if (loading || (user && profileLoading && !hasRenderedOnce.current)) {
     return (

@@ -23,6 +23,7 @@ import {
 import { authColors, authFonts, authSpacing } from '../../theme/authTheme'
 import { useAuth } from '../../contexts/AuthContext'
 import { config } from '../../lib/config'
+import { onPendingLink, parseIncomingLink, peekPendingLink } from '../../services/incomingLinks'
 
 const BUTTON_HEIGHT = 54
 
@@ -93,6 +94,23 @@ export default function LandingScreen({ navigation }) {
   // Short screens (iPhone SE) get a smaller mark and name so the buttons are never crowded.
   const compact = height < 700
 
+  // Someone who tapped a shared list and is not signed in lands here. Say why, so signing up has
+  // an obvious point; the list opens by itself once they are in (hooks/useIncomingLinks.js).
+  const [sharedWaiting, setSharedWaiting] = useState(null)
+  useEffect(() => {
+    let alive = true
+    const check = (url) => {
+      const route = parseIncomingLink(url)?.route
+      if (alive) setSharedWaiting(route === 'VenueProfile' ? 'a place' : route ? 'a list' : null)
+    }
+    peekPendingLink().then(check)
+    const stop = onPendingLink(check)
+    return () => {
+      alive = false
+      stop()
+    }
+  }, [])
+
   const openLegal = (path) => {
     const base = (config.webAppUrl || '').replace(/\/$/, '')
     if (!base) return
@@ -139,6 +157,11 @@ export default function LandingScreen({ navigation }) {
         </Text>
         <View style={styles.rule} />
         <Text style={styles.tagline}>the future of city discovery</Text>
+        {sharedWaiting ? (
+          <Text style={styles.sharedNote} accessibilityRole="text">
+            A friend shared {sharedWaiting} with you. Sign in or create an account to open it.
+          </Text>
+        ) : null}
       </Animated.View>
 
       <Animated.View style={[styles.actions, actionsStyle]}>
@@ -252,6 +275,15 @@ const styles = StyleSheet.create({
     fontSize: 18,
     lineHeight: 24,
     color: authColors.textSecondary,
+    textAlign: 'center',
+  },
+  sharedNote: {
+    marginTop: 20,
+    paddingHorizontal: 12,
+    fontFamily: 'Inter_500Medium',
+    fontSize: 15,
+    lineHeight: 21,
+    color: authColors.textPrimary,
     textAlign: 'center',
   },
   actions: {

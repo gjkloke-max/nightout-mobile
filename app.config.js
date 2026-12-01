@@ -61,6 +61,14 @@ module.exports = {
       // Sign in with Apple: adds the entitlement, and EAS enables the capability on the App ID.
       // Without it iOS refuses the Apple sheet (AuthorizationError 1000) and nothing reaches Supabase.
       usesAppleSignIn: true,
+      // Universal links: lets iOS open a shared list, top list or venue (https://appbrio.com/lists/<id>,
+      // /top-lists/<id>, /venue/<id>; the paths are named in the site's association file) in the app
+      // instead of Safari. iOS only honours it if the site serves
+      // https://appbrio.com/.well-known/apple-app-site-association naming this app (web repo,
+      // public/.well-known/). Which links then open, and what happens when the person is signed
+      // out, is in src/hooks/useIncomingLinks.js. EAS enables the capability on the App ID.
+      // Only appbrio.com: www.appbrio.com redirects, and the file must be served without one.
+      associatedDomains: ['applinks:appbrio.com'],
       infoPlist: {
         // Export compliance. Declared here so App Store Connect does not gate every single upload
         // on answering the encryption question by hand before testers can install.
@@ -97,6 +105,24 @@ module.exports = {
       },
       usesCleartextTraffic: true,
       softwareKeyboardLayoutMode: 'resize',
+      // App links: the Android counterpart of associatedDomains above, for the same three kinds of
+      // shared link. Android
+      // opens the app without asking only once https://appbrio.com/.well-known/assetlinks.json
+      // lists this package with the SHA-256 of the Play signing certificate; until then the link
+      // opens the web page, whose button opens the app.
+      intentFilters: [
+        {
+          action: 'VIEW',
+          autoVerify: true,
+          // One host only: before Android 12, a filter is verified only if every host in it is.
+          data: [
+            { scheme: 'https', host: 'appbrio.com', pathPrefix: '/lists/' },
+            { scheme: 'https', host: 'appbrio.com', pathPrefix: '/top-lists/' },
+            { scheme: 'https', host: 'appbrio.com', pathPrefix: '/venue/' },
+          ],
+          category: ['BROWSABLE', 'DEFAULT'],
+        },
+      ],
       adaptiveIcon: {
         backgroundColor: '#F7F5F2',
         foregroundImage: './assets/android-icon-foreground.png',

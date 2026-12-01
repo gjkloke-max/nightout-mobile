@@ -1,12 +1,12 @@
 import { useState, useEffect, useLayoutEffect, useCallback } from 'react'
-import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, Image, Share } from 'react-native'
+import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, Image } from 'react-native'
 import { useRoute, useNavigation } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronLeft, MapPin, Share2 } from 'lucide-react-native'
 import { getPublishedTopListWithVenues } from '../services/adminTopLists'
 import { deriveBrowseTagPair } from '../utils/browseVenueTags'
 import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
-import { config } from '../lib/config'
+import { shareTopList } from '../utils/listShare'
 import { colors, fontSizes, fontFamilies, spacing, borderRadius } from '../theme'
 
 /** Content height reserved below safe area so the hero sits under the icon row (not under the frosted bar) */
@@ -42,18 +42,7 @@ export default function TopListDetailScreen() {
     navigation.navigate('VenueProfile', { venueId: vid })
   }
 
-  const handleShare = async () => {
-    const path = `/top-lists/${topListId}`
-    const url = config.webAppUrl ? `${config.webAppUrl.replace(/\/$/, '')}${path}` : path
-    try {
-      await Share.share({
-        message: list?.title ? `${list.title} — ${url}` : url,
-        title: list?.title || 'Top List',
-      })
-    } catch {
-      /* cancelled */
-    }
-  }
+  const handleShare = () => shareTopList({ topListId, title: list?.title })
 
   if (!topListId) {
     return (
