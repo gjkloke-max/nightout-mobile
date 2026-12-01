@@ -1,7 +1,20 @@
-import { View, Text, StyleSheet, Pressable, ActivityIndicator, Linking, Image, Platform, Alert } from 'react-native'
+import {
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  ActivityIndicator,
+  Linking,
+  Image,
+  Platform,
+  Alert,
+  Animated,
+  AccessibilityInfo,
+  useWindowDimensions,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useState } from 'react'
-import { Ionicons } from '@expo/vector-icons'
+import { useEffect, useRef, useState } from 'react'
+import Svg, { Path } from 'react-native-svg'
 import {
   AppleAuthenticationButton,
   AppleAuthenticationButtonType,
@@ -11,10 +24,74 @@ import { authColors, authFonts, authSpacing } from '../../theme/authTheme'
 import { useAuth } from '../../contexts/AuthContext'
 import { config } from '../../lib/config'
 
+const BUTTON_HEIGHT = 54
+
+/** Google's own four-colour "G", as its sign-in guidelines ask for (not a one-colour glyph). */
+function GoogleMark({ size = 20 }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 48 48" accessibilityElementsHidden importantForAccessibility="no">
+      <Path
+        fill="#EA4335"
+        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+      />
+      <Path
+        fill="#4285F4"
+        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+      />
+      <Path
+        fill="#FBBC05"
+        d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+      />
+      <Path
+        fill="#34A853"
+        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+      />
+    </Svg>
+  )
+}
+
+/**
+ * The screen arrives in two steps, the name first and then the ways in. Each part fades in while
+ * rising a little. With "Reduce Motion" on, everything is simply there.
+ */
+function useEntrance() {
+  const hero = useRef(new Animated.Value(0)).current
+  const actions = useRef(new Animated.Value(0)).current
+  useEffect(() => {
+    let cancelled = false
+    AccessibilityInfo.isReduceMotionEnabled()
+      .catch(() => false)
+      .then((reduce) => {
+        if (cancelled) return
+        if (reduce) {
+          hero.setValue(1)
+          actions.setValue(1)
+          return
+        }
+        Animated.stagger(140, [
+          Animated.timing(hero, { toValue: 1, duration: 520, useNativeDriver: true }),
+          Animated.timing(actions, { toValue: 1, duration: 520, useNativeDriver: true }),
+        ]).start()
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [hero, actions])
+  const rising = (value) => ({
+    opacity: value,
+    transform: [{ translateY: value.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }],
+  })
+  return { heroStyle: rising(hero), actionsStyle: rising(actions) }
+}
+
 export default function LandingScreen({ navigation }) {
   const insets = useSafeAreaInsets()
+  const { height } = useWindowDimensions()
   const { googleSignIn, appleSignIn } = useAuth()
   const [busy, setBusy] = useState(null)
+  const { heroStyle, actionsStyle } = useEntrance()
+  // Short screens (iPhone SE) get a smaller mark and name so the buttons are never crowded.
+  const compact = height < 700
 
   const openLegal = (path) => {
     const base = (config.webAppUrl || '').replace(/\/$/, '')
@@ -46,67 +123,94 @@ export default function LandingScreen({ navigation }) {
     reportSignInError('Apple', error)
   }
 
+  const idle = busy === null
+
   return (
     <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom + authSpacing.md }]}>
-      <View style={styles.hero}>
-        <Image source={require('../../../assets/brio-logo.png')} style={styles.logoImage} accessibilityLabel="Brio" />
+      <Animated.View style={[styles.hero, heroStyle]}>
+        <Image
+          source={require('../../../assets/brio-mark.png')}
+          style={compact ? styles.markCompact : styles.mark}
+          accessibilityIgnoresInvertColors
+          accessible={false}
+        />
+        <Text style={[styles.wordmark, compact && styles.wordmarkCompact]} accessibilityRole="header">
+          Brio
+        </Text>
+        <View style={styles.rule} />
         <Text style={styles.tagline}>the future of city discovery</Text>
-      </View>
+      </Animated.View>
 
-      <View style={styles.actions}>
+      <Animated.View style={[styles.actions, actionsStyle]}>
+        {Platform.OS === 'ios' && (
+          <View style={busy === 'apple' ? styles.dimmed : null}>
+            <AppleAuthenticationButton
+              buttonType={AppleAuthenticationButtonType.CONTINUE}
+              buttonStyle={AppleAuthenticationButtonStyle.BLACK}
+              cornerRadius={0}
+              style={styles.btnApple}
+              onPress={idle ? onApple : () => {}}
+            />
+          </View>
+        )}
+
         <Pressable
-          style={({ pressed }) => [styles.btnGoogle, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.btn, styles.btnGoogle, pressed && styles.pressed, !idle && busy !== 'google' && styles.dimmed]}
           onPress={onGoogle}
-          disabled={busy !== null}
+          disabled={!idle}
+          accessibilityRole="button"
+          accessibilityLabel="Continue with Google"
         >
           {busy === 'google' ? (
             <ActivityIndicator color={authColors.textPrimary} />
           ) : (
             <View style={styles.btnRow}>
-              <Ionicons name="logo-google" size={20} color="#4285F4" style={styles.btnIcon} />
+              <GoogleMark size={19} />
               <Text style={styles.btnGoogleText}>Continue with Google</Text>
             </View>
           )}
         </Pressable>
 
-        {Platform.OS === 'ios' && (
-          <AppleAuthenticationButton
-            buttonType={AppleAuthenticationButtonType.CONTINUE}
-            buttonStyle={AppleAuthenticationButtonStyle.WHITE_OUTLINE}
-            cornerRadius={0}
-            style={styles.btnApple}
-            onPress={busy === null ? onApple : () => {}}
-          />
-        )}
-
         <View style={styles.orRow}>
           <View style={styles.orLine} />
-          <Text style={styles.orText}>or</Text>
+          <Text style={styles.orText}>OR</Text>
           <View style={styles.orLine} />
         </View>
 
         <Pressable
-          style={({ pressed }) => [styles.btnCreate, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.btn, styles.btnEmail, pressed && styles.pressed, !idle && styles.dimmed]}
           onPress={() => navigation.navigate('GetStarted')}
-          disabled={busy !== null}
+          disabled={!idle}
+          accessibilityRole="button"
         >
-          <Text style={styles.btnCreateText}>Create Account</Text>
+          <Text style={styles.btnEmailText}>Sign up with email</Text>
         </Pressable>
 
-        <Pressable style={styles.linkWrap} onPress={() => navigation.navigate('SignIn')} disabled={busy !== null}>
-          <Text style={styles.linkText}>Already have an account? Sign in</Text>
+        <Pressable
+          style={styles.linkWrap}
+          onPress={() => navigation.navigate('SignIn')}
+          disabled={!idle}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Already have an account? Sign in"
+        >
+          <Text style={styles.linkText}>
+            Already have an account? <Text style={styles.linkAccent}>Sign in</Text>
+          </Text>
         </Pressable>
-      </View>
 
-      <View style={styles.legalRow}>
-        <Pressable onPress={() => openLegal('/terms')} disabled={!config.webAppUrl}>
-          <Text style={styles.legal}>Terms of Service</Text>
-        </Pressable>
-        <Text style={styles.legalDot}>·</Text>
-        <Pressable onPress={() => openLegal('/privacy')} disabled={!config.webAppUrl}>
-          <Text style={styles.legal}>Privacy Policy</Text>
-        </Pressable>
-      </View>
+        <Text style={styles.legal}>
+          By continuing, you agree to our{' '}
+          <Text style={styles.legalLink} onPress={() => openLegal('/terms')} accessibilityRole="link">
+            Terms of Service
+          </Text>{' '}
+          and{' '}
+          <Text style={styles.legalLink} onPress={() => openLegal('/privacy')} accessibilityRole="link">
+            Privacy Policy
+          </Text>
+          .
+        </Text>
+      </Animated.View>
     </View>
   )
 }
@@ -116,75 +220,105 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: authColors.canvas,
     paddingHorizontal: authSpacing.lg,
-    justifyContent: 'space-between',
   },
   hero: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingTop: authSpacing.xxl,
+    paddingBottom: authSpacing.md,
   },
-  logoImage: {
-    width: 120,
-    height: 120,
-    marginBottom: authSpacing.sm,
-    resizeMode: 'contain',
+  // The image has a transparent margin around the mark, so it is drawn larger than it reads.
+  mark: { width: 132, height: 132, resizeMode: 'contain' },
+  markCompact: { width: 104, height: 104, resizeMode: 'contain' },
+  wordmark: {
+    fontFamily: 'Fraunces_600SemiBold',
+    fontSize: 60,
+    lineHeight: 66,
+    letterSpacing: -1.2,
+    color: authColors.textPrimary,
+    textAlign: 'center',
+    marginTop: -authSpacing.xs,
+  },
+  wordmarkCompact: { fontSize: 50, lineHeight: 56 },
+  rule: {
+    width: 28,
+    height: 2,
+    backgroundColor: authColors.accent,
+    marginTop: authSpacing.sm,
+    marginBottom: authSpacing.md,
   },
   tagline: {
-    fontFamily: authFonts.inter,
-    fontSize: 16,
+    fontFamily: 'Fraunces_400Regular_Italic',
+    fontSize: 18,
+    lineHeight: 24,
     color: authColors.textSecondary,
     textAlign: 'center',
   },
   actions: {
-    gap: authSpacing.md,
+    gap: 12,
     width: '100%',
     maxWidth: 448,
     alignSelf: 'center',
+  },
+  btn: {
+    height: BUTTON_HEIGHT,
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '100%',
   },
   btnRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 10,
   },
-  btnIcon: { marginRight: 10 },
-  btnGoogle: {
-    backgroundColor: authColors.surface,
-    height: 56,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: authColors.border,
+  btnApple: {
+    height: BUTTON_HEIGHT,
     width: '100%',
   },
+  btnGoogle: {
+    backgroundColor: authColors.surface,
+    borderWidth: 1,
+    borderColor: '#D5D2CC',
+  },
   btnGoogleText: {
-    fontFamily: authFonts.interMedium,
+    fontFamily: authFonts.interSemi,
     fontSize: 16,
     color: authColors.textPrimary,
   },
-  btnApple: {
-    height: 56,
-    width: '100%',
-  },
-  btnCreate: {
+  btnEmail: {
     backgroundColor: authColors.accent,
-    height: 56,
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '100%',
   },
-  btnCreateText: {
-    fontFamily: authFonts.interMedium,
+  btnEmailText: {
+    fontFamily: authFonts.interSemi,
     fontSize: 16,
     color: authColors.onAccent,
   },
-  pressed: { opacity: 0.88 },
-  orRow: { flexDirection: 'row', alignItems: 'center', gap: authSpacing.md, marginVertical: authSpacing.xs },
-  orLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: authColors.border },
-  orText: { fontFamily: authFonts.inter, fontSize: 14, color: authColors.textSecondary },
-  linkWrap: { alignItems: 'center', paddingVertical: authSpacing.sm },
-  linkText: { fontFamily: authFonts.interMedium, fontSize: 14, color: authColors.textPrimary },
-  legalRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: authSpacing.sm },
-  legal: { fontFamily: authFonts.interMedium, fontSize: 14, color: authColors.textMuted },
-  legalDot: { fontFamily: authFonts.inter, fontSize: 12, color: authColors.textMuted },
+  pressed: { opacity: 0.85 },
+  dimmed: { opacity: 0.5 },
+  orRow: { flexDirection: 'row', alignItems: 'center', gap: authSpacing.md, marginVertical: 2 },
+  orLine: { flex: 1, height: 1, backgroundColor: '#DDD9D2' },
+  orText: {
+    fontFamily: authFonts.interMedium,
+    fontSize: 11,
+    letterSpacing: 1.6,
+    color: authColors.textMuted,
+  },
+  linkWrap: { alignItems: 'center', paddingVertical: authSpacing.sm, marginTop: 2 },
+  linkText: { fontFamily: authFonts.inter, fontSize: 15, color: authColors.textSecondary },
+  linkAccent: { fontFamily: authFonts.interSemi, color: authColors.accent },
+  legal: {
+    fontFamily: authFonts.inter,
+    fontSize: 12,
+    lineHeight: 18,
+    color: authColors.textSecondary,
+    textAlign: 'center',
+    paddingHorizontal: authSpacing.md,
+    marginTop: authSpacing.xs,
+  },
+  legalLink: {
+    fontFamily: authFonts.interMedium,
+    color: authColors.textPrimary,
+    textDecorationLine: 'underline',
+  },
 })
