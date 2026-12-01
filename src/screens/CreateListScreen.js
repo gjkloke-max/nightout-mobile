@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Search } from 'lucide-react-native'
 import { searchVenuesByName, fetchVenuesByIds } from '../lib/venueService'
 import { createList, addVenueToList } from '../utils/venueLists'
+import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 import { LIST_BUILDER_ORIGIN_PROFILE, isVenueProfileListBuilderOrigin } from '../constants/listBuilderOrigin'
 import { colors, fontSizes, fontWeights, fontFamilies, spacing } from '../theme'
 
@@ -26,7 +27,7 @@ const nid = (id) => {
 }
 
 function neighborhoodLabel(v) {
-  const n = (v?.neighborhood_name || '').trim()
+  const n = venueNeighborhoodLabel(v)
   if (n) return n.toUpperCase()
   const city = (v?.city || '').trim()
   const s = Array.isArray(v?.state) ? v.state[0] : v?.state

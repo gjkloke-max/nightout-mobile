@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { VENUE_MICRO_NEIGHBORHOOD_SELECT } from '../utils/venueNeighborhood'
 import { enrichCommentsWithLikes } from './commentLikes'
 import { getBlockedUserIds } from './userBlocks'
 
@@ -38,7 +39,7 @@ export async function getSocialFeed(userId, limit = 30) {
       review_text,
       review_date,
       created_at,
-      venue:venue_id (venue_id, name, neighborhood_name, primary_photo_url, photo_urls)
+      venue:venue_id (venue_id, name, neighborhood_name, ${VENUE_MICRO_NEIGHBORHOOD_SELECT}, primary_photo_url, photo_urls)
     `)
     .in('user_id', authorIds)
     .not('user_id', 'is', null)
@@ -146,7 +147,7 @@ export async function getSocialReviewById(userId, venueReviewId) {
       review_text,
       review_date,
       created_at,
-      venue:venue_id (venue_id, name, neighborhood_name, primary_photo_url, photo_urls)
+      venue:venue_id (venue_id, name, neighborhood_name, ${VENUE_MICRO_NEIGHBORHOOD_SELECT}, primary_photo_url, photo_urls)
     `)
     .eq('venue_review_id', id)
     .in('user_id', authorIds)

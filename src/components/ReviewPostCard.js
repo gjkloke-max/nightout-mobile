@@ -4,6 +4,7 @@ import { Heart, MessageCircle } from 'lucide-react-native'
 import { likeReview, unlikeReview } from '../services/reviewLikes'
 import VenuePhotoViewer from './VenueProfile/VenuePhotoViewer'
 import { venueFeedThumbUrl } from '../utils/venueFeedThumb'
+import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 import { colors, fontSizes, fontWeights, spacing, iconSizes, fontFamilies, androidRipple, pressOpacity, hitSlop } from '../theme'
 
 function displayName(p) {
@@ -117,7 +118,7 @@ export default function ReviewPostCard({
         </View>
         <View style={styles.venueInfo}>
           <Text style={styles.venueName}>{venue?.name || 'Venue'}</Text>
-          {venue?.neighborhood_name ? <Text style={styles.venueNeighborhood}>{venue.neighborhood_name}</Text> : null}
+          {venueNeighborhoodLabel(venue) ? <Text style={styles.venueNeighborhood}>{venueNeighborhoodLabel(venue)}</Text> : null}
         </View>
       </Pressable>
 

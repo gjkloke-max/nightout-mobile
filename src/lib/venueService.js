@@ -3,6 +3,23 @@
  */
 
 import { supabase } from './supabase'
+import { VENUE_MICRO_NEIGHBORHOOD_SELECT, venueMicroNeighborhoodName } from '../utils/venueNeighborhood'
+
+/**
+ * get_venues_page returns venues without their micro neighborhood, so look those up for the page of
+ * results. If the lookup fails the venues come back as they were and show their community area.
+ */
+async function withMicroNeighborhoods(venues) {
+  const ids = (venues || []).map((v) => v?.venue_id).filter((id) => id != null)
+  if (ids.length === 0) return venues
+  const { data, error } = await supabase
+    .from('venue')
+    .select(`venue_id, ${VENUE_MICRO_NEIGHBORHOOD_SELECT}`)
+    .in('venue_id', ids)
+  if (error || !data) return venues
+  const byId = new Map(data.map((row) => [Number(row.venue_id), venueMicroNeighborhoodName(row)]))
+  return venues.map((v) => ({ ...v, micro_neighborhood_name: byId.get(Number(v.venue_id)) ?? null }))
+}
 
 export async function searchVenuesByName(query, limit = 20) {
   if (!supabase) return { data: [], error: new Error('Supabase not configured') }
@@ -17,6 +34,7 @@ export async function searchVenuesByName(query, limit = 20) {
         city,
         primary_photo_url,
         neighborhood_name,
+        ${VENUE_MICRO_NEIGHBORHOOD_SELECT},
         rating10,
         venue_type(venue_type_name),
         state(state_code)
@@ -43,7 +61,7 @@ export async function searchVenuesByName(query, limit = 20) {
   const first = rows?.[0]
   const raw = first?.data
   const items = Array.isArray(raw) ? raw : raw ? [raw] : []
-  return { data: items, error: null }
+  return { data: await withMicroNeighborhoods(items), error: null }
 }
 
 export async function fetchVenueById(venueId) {
@@ -52,6 +70,7 @@ export async function fetchVenueById(venueId) {
     .from('venue')
     .select(`
       *,
+      ${VENUE_MICRO_NEIGHBORHOOD_SELECT},
       venue_type(venue_type_id, venue_type_name),
       state(state_id, state_name, state_code)
     `)
@@ -71,6 +90,7 @@ export async function fetchVenuesByIds(venueIds) {
       city,
       primary_photo_url,
       neighborhood_name,
+      ${VENUE_MICRO_NEIGHBORHOOD_SELECT},
       rating10,
       latitude,
       longitude,

@@ -4,6 +4,7 @@
  */
 
 import { filterGenericVenueType } from './venueProfileUtils'
+import { venueNeighborhoodLabel } from './venueNeighborhood'
 
 function getVenueTypeName(venue) {
   const vt = Array.isArray(venue?.venue_type) ? venue.venue_type[0] : venue?.venue_type
@@ -109,7 +110,7 @@ export function deriveBrowseTagPair(venue) {
   else if (rawTypeName) primary = titleCase(rawTypeName)
 
   if (!primary) {
-    const n = (venue?.neighborhood_name || '').trim()
+    const n = venueNeighborhoodLabel(venue)
     primary = n ? titleCase(n) : 'Venue'
   }
 
@@ -121,7 +122,7 @@ export function deriveBrowseTagPair(venue) {
   else if (placeFromSummary && placeFromSummary.toLowerCase() !== pNorm) secondary = placeFromSummary
   else if (filteredType && titleCase(filteredType).toLowerCase() !== pNorm) secondary = titleCase(filteredType)
   else {
-    const n = (venue?.neighborhood_name || '').trim()
+    const n = venueNeighborhoodLabel(venue)
     if (n && titleCase(n).toLowerCase() !== pNorm) secondary = titleCase(n)
   }
 

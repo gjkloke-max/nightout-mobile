@@ -4,6 +4,7 @@
 
 import { hybridSearch } from '../lib/searchApi'
 import { fetchVenuesByIds } from '../lib/venueService'
+import { venueMicroNeighborhoodName } from '../utils/venueNeighborhood'
 
 export const FOR_YOU_RESULT_LIMIT = 20
 
@@ -36,6 +37,7 @@ function mergeVenueDetails(apiRows, supabaseVenues) {
       name: r.name || details.name || 'Unknown',
       primary_photo_url: details.primary_photo_url ?? r.primary_photo_url ?? null,
       neighborhood_name: r.neighborhood_name ?? details.neighborhood_name,
+      micro_neighborhood_name: venueMicroNeighborhoodName(details) ?? venueMicroNeighborhoodName(r),
       rating10: r.rating10 ?? details.rating10,
       venue_type: details.venue_type,
       city: details.city,

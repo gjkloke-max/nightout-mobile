@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { VENUE_MICRO_NEIGHBORHOOD_SELECT, venueMicroNeighborhoodName } from '../utils/venueNeighborhood'
 
 export async function getUserTopTenEligibility(userId) {
   if (!userId || !supabase) return { total_reviewed_count: 0, has_unlocked_top_five: false, has_unlocked_top_ten: false }
@@ -22,7 +23,7 @@ async function getRankedVenueRowsForUser(userId, maxVenues) {
     .from('venue_review')
     .select(`
       venue_review_id, venue_id, rating10, created_at,
-      venue:venue_id (venue_id, name, neighborhood_name, primary_photo_url, venue_type(venue_type_name))
+      venue:venue_id (venue_id, name, neighborhood_name, ${VENUE_MICRO_NEIGHBORHOOD_SELECT}, primary_photo_url, venue_type(venue_type_name))
     `)
     .eq('user_id', userId)
     .not('rating10', 'is', null)
@@ -49,6 +50,7 @@ async function getRankedVenueRowsForUser(userId, maxVenues) {
     venue_id: r.venue_id,
     venue_name: r.venue?.name,
     neighborhood_name: r.venue?.neighborhood_name,
+    micro_neighborhood_name: venueMicroNeighborhoodName(r.venue),
     user_score: Number(r.rating10),
     primary_photo_url: r.venue?.primary_photo_url,
     venue: r.venue,

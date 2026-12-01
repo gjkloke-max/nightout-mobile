@@ -1,6 +1,7 @@
 import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native'
 import { colors, fontSizes, fontWeights, spacing, fontFamilies } from '../theme'
 import { deriveBrowseTagPair } from '../utils/browseVenueTags'
+import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 
 function formatRating10(venue) {
   const r = venue?.rating10
@@ -31,9 +32,9 @@ export default function TrendingVenueRow({ venue, onPress }) {
             <Text style={styles.ratingBadgeText}>{formatRating10(venue)}</Text>
           </View>
         </View>
-        {venue?.neighborhood_name ? (
+        {venueNeighborhoodLabel(venue) ? (
           <Text style={styles.cardHood} numberOfLines={1} ellipsizeMode="tail">
-            {String(venue.neighborhood_name)}
+            {venueNeighborhoodLabel(venue).toUpperCase()}
           </Text>
         ) : null}
         <View style={styles.cardTagsRow}>

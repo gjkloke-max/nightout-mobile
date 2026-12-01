@@ -22,6 +22,7 @@ import {
   toggleListLike,
 } from '../services/listLikes'
 import { deriveBrowseTagPair } from '../utils/browseVenueTags'
+import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 import AddVenuesToListModal from '../components/AddVenuesToListModal'
 import SavePlacesToListModal from '../components/SavePlacesToListModal'
 import { config } from '../lib/config'
@@ -296,7 +297,7 @@ export default function ListDetailScreen() {
               if (!v) return null
               const tags = deriveBrowseTagPair(v)
               const rating = v.rating10 != null && v.rating10 !== '' ? Number(v.rating10).toFixed(1) : null
-              const neighborhood = (v.neighborhood_name || v.city || '').trim()
+              const neighborhood = venueNeighborhoodLabel(v).toUpperCase() || (v.city || '').trim()
               const badgeAlt = index % 2 === 1
               return (
                 <View key={item.list_item_id} style={styles.card}>

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronLeft, MapPin, Share2 } from 'lucide-react-native'
 import { getPublishedTopListWithVenues } from '../services/adminTopLists'
 import { deriveBrowseTagPair } from '../utils/browseVenueTags'
+import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 import { config } from '../lib/config'
 import { colors, fontSizes, fontFamilies, spacing, borderRadius } from '../theme'
 
@@ -137,7 +138,7 @@ export default function TopListDetailScreen() {
             venues.map((v, index) => {
               const tags = deriveBrowseTagPair(v)
               const rating = v.rating10 != null && v.rating10 !== '' ? Number(v.rating10).toFixed(1) : null
-              const neighborhood = (v.neighborhood_name || v.city || '').trim()
+              const neighborhood = venueNeighborhoodLabel(v).toUpperCase() || (v.city || '').trim()
               const badgeAlt = index % 2 === 1
               return (
                 <View key={v.venue_id} style={styles.card}>

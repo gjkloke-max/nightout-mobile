@@ -1,4 +1,5 @@
 import { supabase, getSignedInUser } from '../lib/supabase'
+import { VENUE_MICRO_NEIGHBORHOOD_SELECT } from './venueNeighborhood'
 
 export const SUGGESTED_LIST_NAMES = [
   'Cozy Cafes',
@@ -151,6 +152,7 @@ export async function getListWithItems(listId) {
       name,
       city,
       neighborhood_name,
+      ${VENUE_MICRO_NEIGHBORHOOD_SELECT},
       primary_photo_url,
       rating10,
       compact_summary,

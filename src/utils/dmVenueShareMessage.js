@@ -1,4 +1,5 @@
 import { deriveBrowseTagPair } from './browseVenueTags'
+import { venueNeighborhoodLabel } from './venueNeighborhood'
 
 /** Stored as first line of dm_messages.body — must match web `NightOut` */
 export const DM_VENUE_SHARE_MARKER = 'NIGHTOUT_VENUE_SHARE_V1'
@@ -17,7 +18,7 @@ export function buildVenueShareSnapshot(venue) {
     venueId: venue.venue_id,
     name: venue?.name || 'Venue',
     photoUrl: venueThumbUrl(venue),
-    neighborhood: (venue?.neighborhood_name || '').trim() || null,
+    neighborhood: venueNeighborhoodLabel(venue) || null,
     rating10: venue?.rating10 != null ? Number(venue.rating10) : null,
     tags,
   }

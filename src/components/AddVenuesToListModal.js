@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { X } from 'lucide-react-native'
 import { searchVenuesByName, fetchVenuesByIds } from '../lib/venueService'
 import { addVenueToList } from '../utils/venueLists'
+import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 import { colors, fontSizes, fontFamilies, spacing, borderRadius } from '../theme'
 
 const nid = (id) => {
@@ -116,9 +117,9 @@ export default function AddVenuesToListModal({ visible, onClose, listId, listNam
                     <Text style={styles.venueName} numberOfLines={2}>
                       {v.name || 'Venue'}
                     </Text>
-                    {v.neighborhood_name ? (
+                    {venueNeighborhoodLabel(v) ? (
                       <Text style={styles.venueMeta} numberOfLines={1}>
-                        {v.neighborhood_name}
+                        {venueNeighborhoodLabel(v).toUpperCase()}
                       </Text>
                     ) : null}
                   </View>

@@ -5,9 +5,9 @@
 
 import { supabase } from '../lib/supabase'
 import { isVenueExcludedFromDiscoverySearch } from '../utils/venueSearch'
+import { VENUE_MICRO_NEIGHBORHOOD_SELECT } from '../utils/venueNeighborhood'
 
-const VENUE_SELECT =
-  'venue_id, name, neighborhood_name, primary_photo_url, city, rating10, cuisine_type, compact_summary, review_summary, editorial_summary, latitude, longitude, status, business_status, exclude_from_discovery, venue_type(venue_type_name)'
+const VENUE_SELECT = `venue_id, name, neighborhood_name, ${VENUE_MICRO_NEIGHBORHOOD_SELECT}, primary_photo_url, city, rating10, cuisine_type, compact_summary, review_summary, editorial_summary, latitude, longitude, status, business_status, exclude_from_discovery, venue_type(venue_type_name)`
 
 /**
  * Published admin top lists, in admin-defined order, with a preview of their venues (for a

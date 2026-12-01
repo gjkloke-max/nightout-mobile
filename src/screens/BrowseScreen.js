@@ -29,6 +29,7 @@ import BrowseVenueMapView from '../components/browse/BrowseVenueMapView'
 import TrendingBadge from '../components/TrendingBadge'
 import { deriveBrowseTagPair } from '../utils/browseVenueTags'
 import { isVenueInTrendingPool } from '../utils/venueTrending'
+import { venueMicroNeighborhoodName, venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 
 const CITY_TITLE = 'Chicago'
 
@@ -67,6 +68,7 @@ function mergeVenueDetails(apiRows, supabaseVenues) {
       name: r.name || details.name || 'Unknown',
       primary_photo_url: details.primary_photo_url ?? r.primary_photo_url ?? null,
       neighborhood_name: r.neighborhood_name ?? details.neighborhood_name,
+      micro_neighborhood_name: venueMicroNeighborhoodName(details) ?? venueMicroNeighborhoodName(r),
       rating10: r.rating10 ?? details.rating10,
       venue_type: details.venue_type,
       state: details.state,
@@ -417,6 +419,7 @@ export default function BrowseScreen() {
             const d = byId.get(Number(v.venue_id))
             return {
               ...v,
+              micro_neighborhood_name: venueMicroNeighborhoodName(d) ?? venueMicroNeighborhoodName(v),
               trending_rank: d?.trending_rank ?? v.trending_rank ?? null,
               latitude: pickCoord(d?.latitude, v.latitude),
               longitude: pickCoord(d?.longitude, v.longitude),
@@ -501,9 +504,9 @@ export default function BrowseScreen() {
               <Text style={styles.ratingBadgeText}>{formatRating10(venue)}</Text>
             </View>
           </View>
-          {venue.neighborhood_name ? (
+          {venueNeighborhoodLabel(venue) ? (
             <Text style={styles.cardHood} numberOfLines={1} ellipsizeMode="tail">
-              {String(venue.neighborhood_name)}
+              {venueNeighborhoodLabel(venue).toUpperCase()}
             </Text>
           ) : null}
           <View style={styles.cardTagsRow}>
@@ -543,9 +546,9 @@ export default function BrowseScreen() {
             </Text>
             {isVenueInTrendingPool(venue) ? <TrendingBadge /> : null}
           </View>
-          {venue.neighborhood_name ? (
+          {venueNeighborhoodLabel(venue) ? (
             <Text style={styles.searchCompactHood} numberOfLines={1} ellipsizeMode="tail">
-              {String(venue.neighborhood_name)}
+              {venueNeighborhoodLabel(venue).toUpperCase()}
             </Text>
           ) : null}
           <View style={styles.searchCompactTags}>

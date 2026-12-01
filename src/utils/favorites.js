@@ -1,4 +1,5 @@
 import { supabase, getSignedInUser } from '../lib/supabase'
+import { VENUE_MICRO_NEIGHBORHOOD_SELECT } from './venueNeighborhood'
 
 export async function addFavorite(venueId) {
   if (!supabase) return { data: null, error: { message: 'Not configured' } }
@@ -52,7 +53,7 @@ export async function getUserFavorites() {
   const { data: venues, error: ve } = await supabase
     .from('venue')
     .select(`
-      venue_id, name, city, primary_photo_url, neighborhood_name, rating10,
+      venue_id, name, city, primary_photo_url, neighborhood_name, ${VENUE_MICRO_NEIGHBORHOOD_SELECT}, rating10,
       venue_type(venue_type_name),
       state(state_code)
     `)

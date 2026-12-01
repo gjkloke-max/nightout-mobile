@@ -1,6 +1,7 @@
 import { View, Text, StyleSheet, Pressable, Image } from 'react-native'
 import { Image as ImageIcon } from 'lucide-react-native'
 import { colors, fontSizes, fontFamilies, spacing, pressOpacity } from '../theme'
+import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 
 function getVenueTypeName(venue) {
   const vt = Array.isArray(venue?.venue_type) ? venue?.venue_type[0] : venue?.venue_type
@@ -11,7 +12,8 @@ function formatNeighborhoodLine(venue) {
   const parts = []
   const typeName = getVenueTypeName(venue)
   if (typeName) parts.push(typeName.toUpperCase())
-  if (venue?.neighborhood_name) parts.push(venue.neighborhood_name.toUpperCase())
+  const hood = venueNeighborhoodLabel(venue)
+  if (hood) parts.push(hood.toUpperCase())
   return parts.join(' · ')
 }
 

@@ -3,9 +3,10 @@ import { MapPin } from 'lucide-react-native'
 import { colors, fontSizes, fontFamilies, spacing, iconSizes } from '../../theme'
 import { truncateToWords, formatPriceLevel } from '../../utils/venueProfileUtils'
 import { deriveBrowseTagPair } from '../../utils/browseVenueTags'
+import { venueNeighborhoodLabel } from '../../utils/venueNeighborhood'
 
 export default function VenueHeader({ venue }) {
-  const neighborhood = (venue?.neighborhood_name || '').trim()
+  const neighborhood = venueNeighborhoodLabel(venue)
   const rating = venue?.rating10 != null ? Number(venue.rating10).toFixed(1) : null
   const description = truncateToWords(
     venue?.compact_summary || venue?.review_summary || venue?.editorial_summary || '',

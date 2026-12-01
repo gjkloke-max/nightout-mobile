@@ -17,6 +17,11 @@ import { supabase } from '../lib/supabase'
 import { PUBLIC_PROFILE_COLUMNS } from '../services/myProfile'
 import { getUserFavorites } from '../utils/favorites'
 import { getUserLists } from '../utils/venueLists'
+import {
+  VENUE_MICRO_NEIGHBORHOOD_SELECT,
+  venueMicroNeighborhoodName,
+  venueNeighborhoodLabel,
+} from '../utils/venueNeighborhood'
 import { getUserTopTenVenues, getUserTopTenEligibility } from '../services/userTopTen'
 import { getFollowCounts } from '../services/follows'
 import TrendingVenueRow from '../components/TrendingVenueRow'
@@ -127,7 +132,7 @@ export default function ProfileScreen() {
           review_date,
           created_at,
           venue_id,
-          venue:venue_id (venue_id, name, neighborhood_name)
+          venue:venue_id (venue_id, name, neighborhood_name, ${VENUE_MICRO_NEIGHBORHOOD_SELECT})
         `
           )
           .eq('user_id', user.id)
@@ -407,8 +412,8 @@ export default function ProfileScreen() {
                   <Text style={styles.top5VenueName} numberOfLines={1}>
                     {row.venue_name}
                   </Text>
-                  {row.neighborhood_name ? (
-                    <Text style={styles.top5Hood}>{String(row.neighborhood_name).toUpperCase()}</Text>
+                  {venueNeighborhoodLabel(row) ? (
+                    <Text style={styles.top5Hood}>{venueNeighborhoodLabel(row).toUpperCase()}</Text>
                   ) : null}
                 </View>
                 <Text style={styles.top5Score}>{row.user_score.toFixed(1)}</Text>
@@ -443,9 +448,12 @@ export default function ProfileScreen() {
                 const venueName = venue?.name || 'Venue'
                 const hood = venue?.neighborhood_name
                 const rel = formatRelativeSentence(r.review_date || r.created_at)
-                const hoodLabel = hood
-                  ? String(hood).replace(/\w\S*/g, (t) => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase())
-                  : null
+                // A micro neighborhood is stored as it should read; the community area is stored in capitals.
+                const hoodLabel =
+                  venueMicroNeighborhoodName(venue) ||
+                  (hood
+                    ? String(hood).replace(/\w\S*/g, (t) => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase())
+                    : null)
                 const meta = [hoodLabel, rel].filter(Boolean).join(' • ')
                 return (
                   <View key={r.venue_review_id} style={styles.reviewItem}>

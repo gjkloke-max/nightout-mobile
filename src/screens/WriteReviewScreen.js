@@ -20,6 +20,7 @@ import { supabase } from '../lib/supabase'
 import { searchVenuesByName, fetchVenueById } from '../lib/venueService'
 import { uploadReviewPhotos } from '../lib/reviewPhotoStorage'
 import { triggerVenueSearchReindex } from '../lib/triggerVenueSearchReindex'
+import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 import { emitReviewMutated } from '../constants/reviewMutated'
 import { useAuth } from '../contexts/AuthContext'
 import VenueReviewComposer from '../components/VenueProfile/VenueReviewComposer'
@@ -349,7 +350,7 @@ export default function WriteReviewScreen() {
                 venueId={selectedVenue.venue_id}
                 venueName={selectedVenue.name}
                 venuePhotoUrl={selectedVenue.primary_photo_url}
-                venueNeighborhood={selectedVenue.neighborhood_name || selectedVenue.city || ''}
+                venueNeighborhood={venueNeighborhoodLabel(selectedVenue).toUpperCase() || selectedVenue.city || ''}
                 existingReview={existingReview}
                 currentUserId={user?.id}
                 onSubmit={handleSubmitReview}

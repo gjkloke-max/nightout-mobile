@@ -12,6 +12,7 @@ import { useNavigation, useRoute } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronLeft } from 'lucide-react-native'
 import { getUserReviewedVenuesSorted } from '../services/userTopTen'
+import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 import { colors, fontSizes, fontFamilies, spacing } from '../theme'
 
 export default function ReviewedVenuesListScreen() {
@@ -78,9 +79,9 @@ export default function ReviewedVenuesListScreen() {
                 <Text style={styles.venueName} numberOfLines={1}>
                   {item.venue_name}
                 </Text>
-                {item.neighborhood_name ? (
+                {venueNeighborhoodLabel(item) ? (
                   <Text style={styles.hood} numberOfLines={1}>
-                    {String(item.neighborhood_name).toUpperCase()}
+                    {venueNeighborhoodLabel(item).toUpperCase()}
                   </Text>
                 ) : null}
               </View>

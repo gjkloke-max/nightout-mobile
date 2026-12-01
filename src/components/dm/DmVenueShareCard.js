@@ -35,7 +35,7 @@ export default function DmVenueShareCard({ snapshot, variant = 'sheet', onPress,
           </View>
           {snapshot.neighborhood ? (
             <Text style={styles.metaFeed} numberOfLines={2}>
-              {snapshot.neighborhood}
+              {String(snapshot.neighborhood).toUpperCase()}
             </Text>
           ) : null}
           {tags.length > 0 ? (
@@ -94,7 +94,7 @@ export default function DmVenueShareCard({ snapshot, variant = 'sheet', onPress,
         </View>
         {snapshot.neighborhood ? (
           <Text style={styles.hood} numberOfLines={1}>
-            {snapshot.neighborhood}
+            {String(snapshot.neighborhood).toUpperCase()}
           </Text>
         ) : null}
         {tags.length > 0 ? (
