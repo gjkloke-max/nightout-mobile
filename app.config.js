@@ -61,8 +61,9 @@ module.exports = {
       // Sign in with Apple: adds the entitlement, and EAS enables the capability on the App ID.
       // Without it iOS refuses the Apple sheet (AuthorizationError 1000) and nothing reaches Supabase.
       usesAppleSignIn: true,
-      // Universal links: lets iOS open a shared list, top list or venue (https://appbrio.com/lists/<id>,
-      // /top-lists/<id>, /venue/<id>; the paths are named in the site's association file) in the app
+      // Universal links: lets iOS open a shared list, top list or venue, or a friend's invitation
+      // (https://appbrio.com/lists/<id>, /top-lists/<id>, /venue/<id>, /profile/<user id>; the paths
+      // are named in the site's association file) in the app
       // instead of Safari. iOS only honours it if the site serves
       // https://appbrio.com/.well-known/apple-app-site-association naming this app (web repo,
       // public/.well-known/). Which links then open, and what happens when the person is signed
@@ -119,6 +120,8 @@ module.exports = {
             { scheme: 'https', host: 'appbrio.com', pathPrefix: '/lists/' },
             { scheme: 'https', host: 'appbrio.com', pathPrefix: '/top-lists/' },
             { scheme: 'https', host: 'appbrio.com', pathPrefix: '/venue/' },
+            // An invitation from a friend: their profile (src/utils/inviteFriends.js).
+            { scheme: 'https', host: 'appbrio.com', pathPrefix: '/profile/' },
           ],
           category: ['BROWSABLE', 'DEFAULT'],
         },

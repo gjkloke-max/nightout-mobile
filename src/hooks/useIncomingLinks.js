@@ -25,7 +25,7 @@ function openWhenRoutesExist(target) {
 }
 
 /**
- * Opens the right screen for a link that opened the app (a shared list), now or after sign-in.
+ * Opens the right screen for a link that opened the app (a shared list, top list or venue, or a friend's invitation), now or after sign-in.
  *
  * A link can arrive while the app is running, or be what launched it; and the person may be signed
  * out, half way through onboarding, or brand new. When the signed-in screens are not there yet the

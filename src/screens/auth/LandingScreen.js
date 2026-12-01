@@ -101,7 +101,10 @@ export default function LandingScreen({ navigation }) {
     let alive = true
     const check = (url) => {
       const route = parseIncomingLink(url)?.route
-      if (alive) setSharedWaiting(route === 'VenueProfile' ? 'a place' : route ? 'a list' : null)
+      if (!alive) return
+      if (route === 'FriendProfile') setSharedWaiting('A friend invited you to Brio. Sign in or create an account to find them.')
+      else if (route) setSharedWaiting(`A friend shared ${route === 'VenueProfile' ? 'a place' : 'a list'} with you. Sign in or create an account to open it.`)
+      else setSharedWaiting(null)
     }
     peekPendingLink().then(check)
     const stop = onPendingLink(check)
@@ -159,7 +162,7 @@ export default function LandingScreen({ navigation }) {
         <Text style={styles.tagline}>the future of city discovery</Text>
         {sharedWaiting ? (
           <Text style={styles.sharedNote} accessibilityRole="text">
-            A friend shared {sharedWaiting} with you. Sign in or create an account to open it.
+            {sharedWaiting}
           </Text>
         ) : null}
       </Animated.View>

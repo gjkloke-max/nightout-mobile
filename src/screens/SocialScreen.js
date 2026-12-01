@@ -26,7 +26,8 @@ import {
 import { useDebounce } from '../hooks/useDebounce'
 import ReviewPostCard from '../components/ReviewPostCard'
 import NotificationsBellButton from '../components/NotificationsBellButton'
-import { Plus, Search, MessageCircle } from 'lucide-react-native'
+import { Plus, Search, MessageCircle, UserPlus } from 'lucide-react-native'
+import { inviteFriends } from '../utils/inviteFriends'
 import { getGlobalUnreadDmCount } from '../services/messaging'
 import { colors, fontSizes, fontWeights, spacing, borderRadius, fontFamilies, hitSlop, textStyles } from '../theme'
 import { WRITE_REVIEW_ORIGIN } from '../navigation/writeReviewOrigin'
@@ -363,10 +364,21 @@ export default function SocialScreen() {
         </View>
       ) : feed.length === 0 ? (
         <View style={styles.emptyState}>
-          <Text style={styles.emptyTitle}>Social Feed</Text>
-          <Text style={styles.emptySubtitle}>
-            Follow friends to see their reviews. Use the search above to find people to follow.
+          <Text style={[textStyles.emptyTitle, styles.emptyTitleSpacing]}>Your feed is empty</Text>
+          <Text style={textStyles.emptySubtitle}>
+            Follow friends to see their reviews here. Search above for people already on Brio, or invite the ones who
+            are not.
           </Text>
+          <TouchableOpacity
+            style={styles.inviteBtn}
+            onPress={() => inviteFriends({ userId: user.id })}
+            accessibilityRole="button"
+            accessibilityLabel="Invite friends"
+            activeOpacity={0.85}
+          >
+            <UserPlus size={18} color={colors.textOnDark} strokeWidth={2} />
+            <Text style={styles.inviteBtnText}>Invite Friends</Text>
+          </TouchableOpacity>
         </View>
       ) : (
         <ScrollView
@@ -557,6 +569,22 @@ const styles = StyleSheet.create({
   loadingText: { fontSize: fontSizes.sm, color: colors.textMuted },
   emptyState: { flex: 1, padding: spacing.xl, justifyContent: 'center', alignItems: 'center' },
   emptyTitleSpacing: { marginBottom: spacing.sm },
+  inviteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.xl,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.browseAccent,
+  },
+  inviteBtnText: {
+    fontFamily: fontFamilies.interSemiBold,
+    fontSize: fontSizes.base,
+    fontWeight: fontWeights.semibold,
+    color: colors.textOnDark,
+  },
   scroll: { flex: 1 },
   scrollContent: {
     paddingTop: spacing['2xl'],

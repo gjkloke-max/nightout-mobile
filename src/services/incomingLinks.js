@@ -1,8 +1,8 @@
 /**
  * Links that open the app: which screen a link is for, and holding a link until that screen can open.
  *
- * A shared list, top list or venue arrives as a web address (https://appbrio.com/lists/42,
- * /top-lists/7, /venue/1234). On a phone with the app installed the system hands that address to
+ * A shared list, top list or venue, or an invitation from a friend, arrives as a web address
+ * (https://appbrio.com/lists/42, /top-lists/7, /venue/1234, /profile/<user id>). On a phone with the app installed the system hands that address to
  * the app instead of the browser. The person tapping it may not be signed in, or may not have an
  * account at all, so the link is kept until they are in: through sign-up, the onboarding steps,
  * and even a restart of the app in between.
@@ -50,6 +50,10 @@ export function parseIncomingLink(url) {
   if (topList) return { route: 'TopListDetail', params: { topListId: Number(topList[1]) } }
   const venue = /^\/venue\/(\d+)\/?$/.exec(path)
   if (venue) return { route: 'VenueProfile', params: { venueId: Number(venue[1]) } }
+  // An invitation: the inviter's profile. (Their own link takes them to their own Profile tab;
+  // FriendProfileScreen does that.)
+  const person = /^\/profile\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i.exec(path)
+  if (person) return { route: 'FriendProfile', params: { userId: person[1].toLowerCase() } }
   return null
 }
 
