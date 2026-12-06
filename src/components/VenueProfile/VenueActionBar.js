@@ -160,7 +160,7 @@ export default function VenueActionBar({
           {hasMenu ? (
             <View style={styles.infoBlock}>
               <Text style={styles.infoLabel}>Menu</Text>
-              <VenueMenu key={String(venue?.venue_id)} sections={menu.sections} source={menu.source} />
+              <VenueMenu key={String(venue?.venue_id)} sections={menu.sections} source={menu.source} venueName={venue?.name} />
             </View>
           ) : null}
           {hasMenu && website ? <View style={styles.divider} /> : null}

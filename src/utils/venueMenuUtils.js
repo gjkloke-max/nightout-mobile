@@ -72,3 +72,31 @@ export function groupMenuItems(items) {
   }
   return bySection
 }
+
+/** The first few section names on one line, "Appetizers · Wings · Pizzas"; '' for a menu of one section. */
+export function menuSectionsTeaser(sections, max = 6) {
+  const names = (sections || []).map((s) => String(s.category_name || '').trim()).filter(Boolean)
+  return names.length > 1 ? names.slice(0, max).join(' · ') : ''
+}
+
+/**
+ * Section ids in groups to fetch side by side, each group holding at most `max` items, so that a
+ * very large menu does not run into the limit on rows per request. A section is never split.
+ */
+export function menuSectionBatches(sections, max = 800) {
+  const batches = []
+  let ids = []
+  let count = 0
+  for (const section of sections || []) {
+    const n = section.itemCount ?? 0
+    if (ids.length && count + n > max) {
+      batches.push(ids)
+      ids = []
+      count = 0
+    }
+    ids.push(section.venue_menu_category_id)
+    count += n
+  }
+  if (ids.length) batches.push(ids)
+  return batches
+}
