@@ -3,6 +3,7 @@ import { View, Text, Pressable, StyleSheet, Linking } from 'react-native'
 import { Bookmark, ListPlus, MessageCircle, Send, Navigation, Globe, ChevronDown, ChevronUp } from 'lucide-react-native'
 import { colors, fontSizes, fontFamilies, spacing, iconSizes } from '../../theme'
 import VenueLocationMiniMap from './VenueLocationMiniMap'
+import VenueMenu, { useVenueMenuOutline } from './VenueMenu'
 import {
   cleanUrl,
   formatFullAddress,
@@ -81,6 +82,8 @@ export default function VenueActionBar({
     !isVenueTemporarilyClosed(venue) && typeof venue?.hours_of_operation === 'string'
       ? venue.hours_of_operation.trim()
       : ''
+  const menu = useVenueMenuOutline(venue?.venue_id ?? null)
+  const hasMenu = menu.sections.length > 0
 
   const openWebsite = () => {
     if (website) Linking.openURL(website)
@@ -130,7 +133,7 @@ export default function VenueActionBar({
         <Text style={styles.hint}>Sign in to save venues, add to lists, review, and send to friends.</Text>
       )}
 
-      {(fullAddress || hoursText || website) && (
+      {(fullAddress || hoursText || hasMenu || website) && (
         <View style={styles.infoPanel}>
           {fullAddress ? (
             <View style={styles.infoBlock}>
@@ -146,14 +149,21 @@ export default function VenueActionBar({
               ) : null}
             </View>
           ) : null}
-          {fullAddress && (hoursText || website) ? <View style={styles.divider} /> : null}
+          {fullAddress && (hoursText || hasMenu || website) ? <View style={styles.divider} /> : null}
           {hoursText ? (
             <View style={styles.infoBlock}>
               <Text style={styles.infoLabel}>Hours</Text>
               <VenueHours hoursText={hoursText} />
             </View>
           ) : null}
-          {hoursText && website ? <View style={styles.divider} /> : null}
+          {hoursText && (hasMenu || website) ? <View style={styles.divider} /> : null}
+          {hasMenu ? (
+            <View style={styles.infoBlock}>
+              <Text style={styles.infoLabel}>Menu</Text>
+              <VenueMenu key={String(venue?.venue_id)} sections={menu.sections} source={menu.source} />
+            </View>
+          ) : null}
+          {hasMenu && website ? <View style={styles.divider} /> : null}
           {website ? (
             <View style={styles.infoBlock}>
               <Text style={styles.infoLabel}>Website</Text>
