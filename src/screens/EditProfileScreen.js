@@ -500,7 +500,7 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
   },
   avatarBusyOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.35)',
     alignItems: 'center',
     justifyContent: 'center',

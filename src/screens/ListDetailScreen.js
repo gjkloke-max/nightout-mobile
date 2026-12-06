@@ -611,7 +611,7 @@ const styles = StyleSheet.create({
   },
   menuModalRoot: { flex: 1 },
   menuBackdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.2)',
   },
   menuSheet: {
