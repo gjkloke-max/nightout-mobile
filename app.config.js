@@ -41,7 +41,7 @@ module.exports = {
     slug: 'nightout-mobile',
     ...(includeOwner ? { owner: 'gkloke' } : {}),
     scheme: 'nightout',
-    version: '1.0.4',
+    version: '1.0.5',
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
@@ -57,7 +57,7 @@ module.exports = {
       // alongside real iPad layouts.
       supportsTablet: false,
       bundleIdentifier: 'com.nightout.mobile',
-      buildNumber: '30',
+      buildNumber: '31',
       // Sign in with Apple: adds the entitlement, and EAS enables the capability on the App ID.
       // Without it iOS refuses the Apple sheet (AuthorizationError 1000) and nothing reaches Supabase.
       usesAppleSignIn: true,
@@ -87,7 +87,7 @@ module.exports = {
     },
     android: {
       package: 'com.nightout.mobile',
-      versionCode: 18,
+      versionCode: 19,
       ...(googleServicesFile ? { googleServicesFile } : {}),
       config: {
         googleMaps: {
