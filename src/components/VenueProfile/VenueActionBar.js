@@ -1,8 +1,66 @@
+import { useState } from 'react'
 import { View, Text, Pressable, StyleSheet, Linking } from 'react-native'
-import { Bookmark, ListPlus, MessageCircle, Send, Navigation, Globe } from 'lucide-react-native'
+import { Bookmark, ListPlus, MessageCircle, Send, Navigation, Globe, ChevronDown, ChevronUp } from 'lucide-react-native'
 import { colors, fontSizes, fontFamilies, spacing, iconSizes } from '../../theme'
 import VenueLocationMiniMap from './VenueLocationMiniMap'
-import { cleanUrl, formatFullAddress, parseVenueLatLng } from '../../utils/venueProfileUtils'
+import {
+  cleanUrl,
+  formatFullAddress,
+  isVenueTemporarilyClosed,
+  parseVenueHours,
+  parseVenueLatLng,
+  venueWeekdayName,
+} from '../../utils/venueProfileUtils'
+
+/**
+ * Opening hours: today's on one line, the whole week behind the round button. Hours typed by hand
+ * (not Google's week list) are shown as written.
+ */
+function VenueHours({ hoursText }) {
+  const [open, setOpen] = useState(false)
+  const days = parseVenueHours(hoursText)
+  if (!days) return <Text style={styles.infoValue}>{hoursText}</Text>
+
+  const today = venueWeekdayName()
+  const todayHours = days.find((d) => d.day === today)?.hours
+  const Chevron = open ? ChevronUp : ChevronDown
+
+  return (
+    <>
+      <Pressable
+        style={styles.infoRow}
+        onPress={() => setOpen((v) => !v)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={open ? 'Hide hours for the week' : 'Show hours for the week'}
+      >
+        <Text style={styles.infoValue}>{todayHours ? `Today: ${todayHours.join(', ')}` : 'Hours by day'}</Text>
+        <View style={styles.roundBtn}>
+          <Chevron size={18} color={colors.textSecondary} strokeWidth={2} />
+        </View>
+      </Pressable>
+      {open ? (
+        <View style={styles.hoursWeek}>
+          {days.map((d) => {
+            const isToday = d.day === today
+            return (
+              <View key={d.day} style={styles.hoursDay}>
+                <Text style={[styles.hoursText, isToday && styles.hoursToday]}>{d.day}</Text>
+                <View style={styles.hoursDayTimes}>
+                  {d.hours.map((h) => (
+                    <Text key={h} style={[styles.hoursText, styles.hoursTime, isToday && styles.hoursToday]}>
+                      {h}
+                    </Text>
+                  ))}
+                </View>
+              </View>
+            )
+          })}
+        </View>
+      ) : null}
+    </>
+  )
+}
 
 export default function VenueActionBar({
   venue,
@@ -18,6 +76,11 @@ export default function VenueActionBar({
   const fullAddress = formatFullAddress(venue)
   const website = venue?.website ? cleanUrl(venue.website) : null
   const latLng = parseVenueLatLng(venue)
+  // A temporarily closed venue's usual hours would mislead, and the banner above already says so.
+  const hoursText =
+    !isVenueTemporarilyClosed(venue) && typeof venue?.hours_of_operation === 'string'
+      ? venue.hours_of_operation.trim()
+      : ''
 
   const openWebsite = () => {
     if (website) Linking.openURL(website)
@@ -67,7 +130,7 @@ export default function VenueActionBar({
         <Text style={styles.hint}>Sign in to save venues, add to lists, review, and send to friends.</Text>
       )}
 
-      {(fullAddress || website) && (
+      {(fullAddress || hoursText || website) && (
         <View style={styles.infoPanel}>
           {fullAddress ? (
             <View style={styles.infoBlock}>
@@ -83,7 +146,14 @@ export default function VenueActionBar({
               ) : null}
             </View>
           ) : null}
-          {fullAddress && website ? <View style={styles.divider} /> : null}
+          {fullAddress && (hoursText || website) ? <View style={styles.divider} /> : null}
+          {hoursText ? (
+            <View style={styles.infoBlock}>
+              <Text style={styles.infoLabel}>Hours</Text>
+              <VenueHours hoursText={hoursText} />
+            </View>
+          ) : null}
+          {hoursText && website ? <View style={styles.divider} /> : null}
           {website ? (
             <View style={styles.infoBlock}>
               <Text style={styles.infoLabel}>Website</Text>
@@ -206,4 +276,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   divider: { height: 1, backgroundColor: colors.borderLight, marginVertical: spacing.lg },
+  hoursWeek: { marginTop: spacing.md, gap: 6 },
+  hoursDay: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.base },
+  hoursDayTimes: { flex: 1, alignItems: 'flex-end' },
+  hoursText: {
+    fontSize: fontSizes.sm,
+    fontFamily: fontFamilies.inter,
+    color: colors.textSecondary,
+    lineHeight: 20,
+  },
+  hoursTime: { textAlign: 'right', fontVariant: ['tabular-nums'] },
+  hoursToday: { fontFamily: fontFamilies.interBold, color: colors.textPrimary },
 })
