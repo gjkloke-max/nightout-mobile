@@ -4,10 +4,8 @@ import {
   Text,
   Modal,
   TextInput,
-  Pressable,
   FlatList,
   Image,
-  ActivityIndicator,
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
@@ -28,6 +26,10 @@ import {
 import DmVenueShareCard from '../dm/DmVenueShareCard'
 import { buildVenueShareSnapshot, serializeVenueShareDm } from '../../utils/dmVenueShareMessage'
 import { colors, fontFamilies, fontSizes, spacing } from '../../theme'
+import { pressScale } from '../../theme/motion'
+import PressableScale from '../ui/PressableScale'
+import { LoadingState, EmptyState, ErrorNotice } from '../ui/StateViews'
+import { haptics } from '../../utils/haptics'
 
 function profileRowHandle(p) {
   const u = (p?.username || '').trim()
@@ -57,6 +59,8 @@ export default function VenueDmShareModal({ visible, venue, onClose, navigation 
   const [note, setNote] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState(null)
+  // Which field has the cursor, for its border only.
+  const [focusedField, setFocusedField] = useState(null)
 
   const debouncedQuery = useDebounce(query.trim(), 300)
   const isSearching = debouncedQuery.length >= 2
@@ -107,6 +111,7 @@ export default function VenueDmShareModal({ visible, venue, onClose, navigation 
       const body = serializeVenueShareDm(venue, note)
       const convId = await getOrCreateDirectConversation(recipient.id)
       await sendMessage(convId, body)
+      haptics.success()
       onClose?.()
       navigation?.navigate?.('DMConversation', { conversationId: convId })
     } catch (e) {
@@ -120,7 +125,15 @@ export default function VenueDmShareModal({ visible, venue, onClose, navigation 
   const snapshot = buildVenueShareSnapshot(venue)
 
   const renderFriendRow = ({ item }) => (
-    <Pressable style={styles.friendRow} onPress={() => pickRecipient(item)}>
+    <PressableScale
+      style={styles.friendRow}
+      scaleTo={pressScale.card}
+      dimTo={0.9}
+      haptic="selection"
+      onPress={() => pickRecipient(item)}
+      accessibilityRole="button"
+      accessibilityLabel={`Send to ${displayNameFromProfile(item)}`}
+    >
       <View style={styles.friendAvatar}>
         {item.avatar_url ? (
           <Image source={{ uri: item.avatar_url }} style={styles.friendAvatarImg} />
@@ -128,41 +141,61 @@ export default function VenueDmShareModal({ visible, venue, onClose, navigation 
           <Text style={styles.friendAvatarTxt}>{profileInitials(item)}</Text>
         )}
       </View>
-      <View style={styles.friendText}>
-        <Text style={styles.friendName} numberOfLines={1}>
-          {displayNameFromProfile(item)}
-        </Text>
-        {profileRowHandle(item) ? (
-          <Text style={styles.friendHandle} numberOfLines={1}>
-            {profileRowHandle(item)}
+      <View style={styles.friendMain}>
+        <View style={styles.friendText}>
+          <Text style={styles.friendName} numberOfLines={1}>
+            {displayNameFromProfile(item)}
           </Text>
-        ) : null}
+          {profileRowHandle(item) ? (
+            <Text style={styles.friendHandle} numberOfLines={1}>
+              {profileRowHandle(item)}
+            </Text>
+          ) : null}
+        </View>
+        <Send size={16} color={colors.textSecondary} strokeWidth={1.75} />
       </View>
-      <Send size={16} color={colors.textSecondary} strokeWidth={2} />
-    </Pressable>
+    </PressableScale>
   )
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" statusBarTranslucent onRequestClose={onClose}>
       <KeyboardAvoidingView
-        style={[styles.root, { paddingTop: insets.top, paddingBottom: recipient ? 0 : Math.max(spacing.md, insets.bottom) }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={[
+          styles.root,
+          {
+            // On iOS this is a page sheet, which already starts below the status bar.
+            paddingTop: Platform.OS === 'ios' ? 0 : insets.top,
+            paddingBottom: recipient ? 0 : Math.max(spacing.md, insets.bottom),
+          },
+        ]}
+        behavior="padding"
       >
         <View style={styles.header}>
-          <View style={styles.headerTop}>
-            <Text style={styles.title}>Send to Friend</Text>
-            <Pressable onPress={onClose} hitSlop={12} accessibilityLabel="Close">
-              <X size={20} color={colors.textPrimary} strokeWidth={2} />
-            </Pressable>
+          <View style={styles.headerText}>
+            <Text style={styles.title} accessibilityRole="header">
+              Send to Friend
+            </Text>
+            <Text style={styles.subtitle} numberOfLines={2}>
+              Share {venueName} with your friends
+            </Text>
           </View>
-          <Text style={styles.subtitle}>Share {venueName} with your friends</Text>
+          <PressableScale
+            onPress={onClose}
+            style={styles.closeBtn}
+            scaleTo={pressScale.icon}
+            dimTo={0.6}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+          >
+            <X size={20} color={colors.textPrimary} strokeWidth={1.75} />
+          </PressableScale>
         </View>
 
         {!recipient ? (
           <>
             <View style={styles.searchBlock}>
-              <View style={styles.searchInner}>
-                <Search size={16} color={colors.textSecondary} strokeWidth={2} style={styles.searchIcon} />
+              <View style={[styles.searchInner, focusedField === 'search' && styles.searchInnerFocused]}>
+                <Search size={18} color={colors.borderInput} strokeWidth={2} />
                 <TextInput
                   style={styles.searchInput}
                   value={query}
@@ -171,11 +204,15 @@ export default function VenueDmShareModal({ visible, venue, onClose, navigation 
                   placeholderTextColor={colors.textTag}
                   autoCapitalize="none"
                   autoCorrect={false}
+                  returnKeyType="search"
+                  onFocus={() => setFocusedField('search')}
+                  onBlur={() => setFocusedField((f) => (f === 'search' ? null : f))}
+                  accessibilityLabel="Search friends"
                 />
               </View>
             </View>
             {loadingSuggested || searchLoading ? (
-              <ActivityIndicator style={styles.loader} color={colors.browseAccent} />
+              <LoadingState style={styles.state} />
             ) : (
               <FlatList
                 data={list}
@@ -183,9 +220,14 @@ export default function VenueDmShareModal({ visible, venue, onClose, navigation 
                 style={styles.friendList}
                 contentContainerStyle={styles.friendListContent}
                 keyboardShouldPersistTaps="handled"
-                ItemSeparatorComponent={() => <View style={styles.friendSep} />}
+                keyboardDismissMode="on-drag"
+                showsVerticalScrollIndicator={false}
                 ListEmptyComponent={
-                  <Text style={styles.hint}>{isSearching ? 'No users found.' : 'No suggested people yet.'}</Text>
+                  <EmptyState
+                    icon={isSearching ? Search : undefined}
+                    title={isSearching ? 'No users found.' : 'No suggested people yet.'}
+                    style={styles.state}
+                  />
                 }
                 renderItem={renderFriendRow}
               />
@@ -197,6 +239,7 @@ export default function VenueDmShareModal({ visible, venue, onClose, navigation 
               style={styles.composeScroll}
               contentContainerStyle={styles.composeScrollContent}
               keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
             >
               <View style={styles.recipientCard}>
                 <View style={styles.recipientAvatar}>
@@ -212,9 +255,14 @@ export default function VenueDmShareModal({ visible, venue, onClose, navigation 
                     {displayNameFromProfile(recipient)}
                   </Text>
                 </View>
-                <Pressable onPress={() => setRecipient(null)} hitSlop={8}>
+                <PressableScale
+                  style={styles.changeBtn}
+                  onPress={() => setRecipient(null)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                >
                   <Text style={styles.change}>Change</Text>
-                </Pressable>
+                </PressableScale>
               </View>
 
               {snapshot ? <DmVenueShareCard snapshot={snapshot} variant="sheet" /> : null}
@@ -222,30 +270,36 @@ export default function VenueDmShareModal({ visible, venue, onClose, navigation 
               <View style={styles.messageBlock}>
                 <Text style={styles.messageLabel}>Add a message (optional)</Text>
                 <TextInput
-                  style={styles.note}
+                  style={[styles.note, focusedField === 'note' && styles.noteFocused]}
                   value={note}
                   onChangeText={setNote}
                   placeholder="Say something about this place..."
                   placeholderTextColor={colors.textTag}
                   multiline
                   textAlignVertical="top"
+                  onFocus={() => setFocusedField('note')}
+                  onBlur={() => setFocusedField((f) => (f === 'note' ? null : f))}
                 />
               </View>
-              {error ? <Text style={styles.err}>{error}</Text> : null}
+              <ErrorNotice message={error} />
             </ScrollView>
 
-            <View style={[styles.footer, { paddingBottom: Math.max(16, insets.bottom) }]}>
-              <Pressable style={styles.backBtn} onPress={() => setRecipient(null)}>
+            <View style={[styles.footer, { paddingBottom: Math.max(spacing.base, insets.bottom) }]}>
+              <PressableScale style={styles.backBtn} onPress={() => setRecipient(null)} accessibilityRole="button">
                 <Text style={styles.backBtnText}>Back</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.sendBtn, sending && styles.sendBtnDisabled]}
+              </PressableScale>
+              <PressableScale
+                style={styles.sendBtn}
+                dimTo={1}
+                haptic="tap"
                 onPress={handleSend}
                 disabled={sending}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: sending, busy: sending }}
               >
-                <Send size={14} color="#fff" strokeWidth={2} />
+                <Send size={14} color={colors.textOnDark} strokeWidth={2} />
                 <Text style={styles.sendBtnText}>{sending ? 'Sending…' : 'Send'}</Text>
-              </Pressable>
+              </PressableScale>
             </View>
           </>
         )}
@@ -260,84 +314,78 @@ const styles = StyleSheet.create({
     backgroundColor: colors.backgroundCanvas,
   },
   header: {
-    paddingHorizontal: spacing.xl,
-    paddingTop: 20,
-    paddingBottom: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  headerTop: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: 32,
+    alignItems: 'flex-start',
+    paddingLeft: spacing.xl,
+    // The 20 pt cross sits in a 44 pt target; this lines its edge up with the page margin.
+    paddingRight: spacing.xl - 12,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
+  },
+  headerText: {
+    flex: 1,
+    minWidth: 0,
+    paddingTop: spacing.sm,
+    paddingRight: spacing.sm,
   },
   title: {
     fontFamily: fontFamilies.frauncesRegular,
-    fontSize: fontSizes.xl,
+    fontSize: 22,
     lineHeight: 28,
     color: colors.textPrimary,
   },
   subtitle: {
-    marginTop: 8,
+    marginTop: 2,
     fontFamily: fontFamilies.frauncesItalic,
-    fontSize: fontSizes.xs,
-    lineHeight: 16,
+    fontSize: 15,
+    lineHeight: 20,
     color: colors.textSecondary,
   },
+  closeBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   searchBlock: {
     paddingHorizontal: spacing.xl,
-    paddingTop: 16,
-    paddingBottom: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
   },
+  // Same search line as Browse: an icon, the words, a rule underneath.
   searchInner: {
-    position: 'relative',
-    justifyContent: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: 48,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderInput,
   },
-  searchIcon: {
-    position: 'absolute',
-    left: 12,
-    zIndex: 1,
-  },
+  searchInnerFocused: { borderBottomColor: colors.textPrimary },
   searchInput: {
-    height: 41,
-    paddingLeft: 40,
-    paddingRight: 16,
-    paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: colors.borderInput,
-    backgroundColor: colors.backgroundElevated,
+    flex: 1,
+    minHeight: 44,
+    paddingVertical: 0,
     fontFamily: fontFamilies.inter,
-    fontSize: fontSizes.sm,
+    fontSize: fontSizes.base,
     color: colors.textPrimary,
   },
+  state: { justifyContent: 'flex-start', paddingTop: spacing['3xl'] },
   friendList: { flex: 1 },
   friendListContent: {
-    paddingHorizontal: spacing.xl,
-    paddingTop: 24,
     paddingBottom: spacing.xl,
     flexGrow: 1,
   },
-  friendSep: { height: 8 },
+  // One person: a flat row on the page, with a hairline under the name.
   friendRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    minHeight: 73,
-    paddingVertical: 12,
-    paddingHorizontal: 13,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-    backgroundColor: colors.backgroundElevated,
+    gap: spacing.base,
+    paddingLeft: spacing.xl,
   },
   friendAvatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderInput,
     overflow: 'hidden',
     backgroundColor: colors.backgroundMuted,
     alignItems: 'center',
@@ -346,47 +394,58 @@ const styles = StyleSheet.create({
   friendAvatarImg: { width: '100%', height: '100%' },
   friendAvatarTxt: {
     fontFamily: fontFamilies.interSemiBold,
-    fontSize: fontSizes.xs,
+    fontSize: fontSizes.sm,
     color: colors.textSecondary,
+  },
+  friendMain: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 68,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: spacing.md,
+    paddingRight: spacing.xl,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
   friendText: { flex: 1, minWidth: 0 },
   friendName: {
     fontFamily: fontFamilies.frauncesRegular,
-    fontSize: fontSizes.base,
-    lineHeight: 24,
+    fontSize: fontSizes.lg,
+    lineHeight: 23,
     color: colors.textPrimary,
   },
   friendHandle: {
-    fontFamily: fontFamilies.interMedium,
+    marginTop: 1,
+    fontFamily: fontFamilies.inter,
     fontSize: fontSizes.xs,
     lineHeight: 16,
     color: colors.textSecondary,
   },
-  loader: { marginVertical: spacing.xl },
-  hint: { fontSize: fontSizes.sm, color: colors.textMuted, paddingVertical: spacing.md },
   composeScroll: { flex: 1 },
   composeScrollContent: {
     paddingHorizontal: spacing.xl,
-    paddingTop: 24,
+    paddingTop: spacing.sm,
     paddingBottom: spacing.lg,
-    gap: 16,
+    gap: spacing.lg,
   },
+  // Who it is going to: a plain line with a rule under it, not a box.
   recipientCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 13,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-    backgroundColor: colors.backgroundElevated,
+    gap: spacing.md,
+    minHeight: 64,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
   recipientAvatar: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderInput,
     overflow: 'hidden',
     backgroundColor: colors.backgroundMuted,
     alignItems: 'center',
@@ -395,66 +454,67 @@ const styles = StyleSheet.create({
   recipientAvatarImg: { width: '100%', height: '100%' },
   recipientAvatarTxt: {
     fontFamily: fontFamilies.interSemiBold,
-    fontSize: 11,
+    fontSize: fontSizes.xs,
     color: colors.textSecondary,
   },
   recipientMeta: { flex: 1, minWidth: 0 },
   recipientLabel: {
     fontFamily: fontFamilies.interBold,
     fontSize: fontSizes.micro,
-    lineHeight: 15,
-    letterSpacing: 0.9,
+    lineHeight: 14,
+    letterSpacing: 1.2,
     textTransform: 'uppercase',
     color: colors.textSecondary,
   },
   recipientName: {
     marginTop: 2,
     fontFamily: fontFamilies.frauncesRegular,
-    fontSize: fontSizes.sm,
-    lineHeight: 20,
+    fontSize: fontSizes.lg,
+    lineHeight: 23,
     color: colors.textPrimary,
   },
+  changeBtn: { minHeight: 44, justifyContent: 'center', paddingLeft: spacing.sm },
   change: {
     fontFamily: fontFamilies.interBold,
-    fontSize: fontSizes.xs,
+    fontSize: fontSizes.meta,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    color: colors.browseAccent,
+  },
+  messageBlock: { gap: spacing.sm },
+  messageLabel: {
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.meta,
+    lineHeight: 15,
     letterSpacing: 1.2,
     textTransform: 'uppercase',
     color: colors.textSecondary,
   },
-  messageBlock: { gap: 8 },
-  messageLabel: {
-    fontFamily: fontFamilies.interBold,
-    fontSize: fontSizes.micro,
-    lineHeight: 15,
-    letterSpacing: 0.9,
-    textTransform: 'uppercase',
-    color: '#3f3f47',
-  },
   note: {
-    minHeight: 97,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    minHeight: 104,
+    paddingHorizontal: spacing.base,
+    paddingVertical: spacing.md,
     borderWidth: 1,
     borderColor: colors.borderInput,
     backgroundColor: colors.backgroundElevated,
     fontFamily: fontFamilies.inter,
     fontSize: fontSizes.base,
-    lineHeight: 24,
+    lineHeight: 22,
     color: colors.textPrimary,
   },
-  err: { color: colors.error, fontSize: fontSizes.sm },
+  noteFocused: { borderColor: colors.textPrimary },
+  // The actions stay put at the foot of the sheet, above the keyboard and the home indicator.
   footer: {
     flexDirection: 'row',
-    gap: 12,
+    gap: spacing.md,
     paddingHorizontal: spacing.xl,
-    paddingTop: 16,
-    backgroundColor: colors.backgroundElevated,
+    paddingTop: spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
+    borderTopColor: colors.borderInput,
   },
   backBtn: {
     flex: 1,
-    minHeight: 45,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
@@ -470,19 +530,18 @@ const styles = StyleSheet.create({
   },
   sendBtn: {
     flex: 1,
-    minHeight: 45,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    backgroundColor: colors.textPrimary,
+    gap: spacing.sm,
+    backgroundColor: colors.browseAccent,
   },
-  sendBtnDisabled: { opacity: 0.5 },
   sendBtnText: {
     fontFamily: fontFamilies.interBold,
     fontSize: fontSizes.xs,
     letterSpacing: 1.2,
     textTransform: 'uppercase',
-    color: '#fff',
+    color: colors.textOnDark,
   },
 })

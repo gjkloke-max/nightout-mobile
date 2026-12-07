@@ -1,7 +1,11 @@
-import { useState } from 'react'
-import { View, Text, Pressable, StyleSheet, Linking } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { View, Text, Pressable, StyleSheet, Linking, Animated } from 'react-native'
 import { Bookmark, ListPlus, MessageCircle, Send, Navigation, Globe, ChevronDown, ChevronUp } from 'lucide-react-native'
 import { colors, fontSizes, fontFamilies, spacing, iconSizes } from '../../theme'
+import { pressScale, springs } from '../../theme/motion'
+import PressableScale from '../ui/PressableScale'
+import { useReducedMotion } from '../../hooks/useReducedMotion'
+import { haptics } from '../../utils/haptics'
 import VenueLocationMiniMap from './VenueLocationMiniMap'
 import VenueMenu, { useVenueMenuOutline } from './VenueMenu'
 import {
@@ -30,14 +34,17 @@ function VenueHours({ hoursText }) {
     <>
       <Pressable
         style={styles.infoRow}
-        onPress={() => setOpen((v) => !v)}
+        onPress={() => {
+          haptics.selection()
+          setOpen((v) => !v)
+        }}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         accessibilityLabel={open ? 'Hide hours for the week' : 'Show hours for the week'}
       >
         <Text style={styles.infoValue}>{todayHours ? `Today: ${todayHours.join(', ')}` : 'Hours by day'}</Text>
         <View style={styles.roundBtn}>
-          <Chevron size={18} color={colors.textSecondary} strokeWidth={2} />
+          <Chevron size={18} color={colors.textSecondary} strokeWidth={1.75} />
         </View>
       </Pressable>
       {open ? (
@@ -85,6 +92,18 @@ export default function VenueActionBar({
   const menu = useVenueMenuOutline(venue?.venue_id ?? null)
   const hasMenu = menu.sections.length > 0
 
+  // The bookmark gives a small pop when the venue becomes saved (not when the page first loads).
+  const bookmarkScale = useRef(new Animated.Value(1)).current
+  const wasFavorited = useRef(isFavorited)
+  const reducedMotion = useReducedMotion()
+  useEffect(() => {
+    if (isFavorited && !wasFavorited.current && !reducedMotion) {
+      bookmarkScale.setValue(0.7)
+      Animated.spring(bookmarkScale, { toValue: 1, ...springs.pop, useNativeDriver: true }).start()
+    }
+    wasFavorited.current = isFavorited
+  }, [isFavorited, reducedMotion, bookmarkScale])
+
   const openWebsite = () => {
     if (website) Linking.openURL(website)
   }
@@ -100,33 +119,56 @@ export default function VenueActionBar({
       {user?.id ? (
         <>
           <View style={styles.primaryRow}>
-            <Pressable
+            <PressableScale
               style={styles.btnSave}
-              onPress={() => onToggleFavorite?.(venue?.venue_id)}
+              dimTo={1}
+              onPress={() => {
+                // Felt as the venue is saved; a lighter tick when it is un-saved.
+                if (isFavorited) haptics.selection()
+                else haptics.success()
+                onToggleFavorite?.(venue?.venue_id)
+              }}
               disabled={togglingFavorite === venue?.venue_id}
+              accessibilityRole="button"
+              accessibilityLabel={isFavorited ? 'Saved. Remove from saved venues' : 'Save venue'}
+              accessibilityState={{ selected: !!isFavorited }}
             >
-              <Bookmark
-                size={iconSizes.xs}
-                color="#fff"
-                fill={isFavorited ? '#fff' : 'transparent'}
-                strokeWidth={2}
-              />
+              <Animated.View style={{ transform: [{ scale: bookmarkScale }] }}>
+                <Bookmark
+                  size={iconSizes.xs}
+                  color="#fff"
+                  fill={isFavorited ? '#fff' : 'transparent'}
+                  strokeWidth={2}
+                />
+              </Animated.View>
               <Text style={styles.btnSaveText}>{isFavorited ? 'Saved' : 'Save'}</Text>
-            </Pressable>
-            <Pressable style={styles.btnList} onPress={() => onAddToList?.({ id: venue?.venue_id, name: venue?.name })}>
+            </PressableScale>
+            <PressableScale
+              style={styles.btnList}
+              haptic="tap"
+              onPress={() => onAddToList?.({ id: venue?.venue_id, name: venue?.name })}
+              accessibilityRole="button"
+              accessibilityLabel="Add to a list"
+            >
               <ListPlus size={iconSizes.xs} color={colors.textPrimary} strokeWidth={2} />
               <Text style={styles.btnListText}>List</Text>
-            </Pressable>
+            </PressableScale>
           </View>
           <View style={styles.secondaryRow}>
-            <Pressable style={styles.btnMuted} onPress={() => onReview?.()}>
+            <PressableScale style={styles.btnMuted} onPress={() => onReview?.()} accessibilityRole="button">
               <MessageCircle size={iconSizes.xs} color={colors.textPrimary} strokeWidth={2} />
               <Text style={styles.btnMutedText}>{hasUserReview ? 'Your review' : 'Review'}</Text>
-            </Pressable>
-            <Pressable style={styles.btnMuted} onPress={() => onSendVenue?.()}>
+            </PressableScale>
+            <PressableScale
+              style={styles.btnMuted}
+              haptic="tap"
+              onPress={() => onSendVenue?.()}
+              accessibilityRole="button"
+              accessibilityLabel="Send to a friend"
+            >
               <Send size={iconSizes.xs} color={colors.textPrimary} strokeWidth={2} />
               <Text style={styles.btnMutedText}>Send</Text>
-            </Pressable>
+            </PressableScale>
           </View>
         </>
       ) : (
@@ -140,9 +182,16 @@ export default function VenueActionBar({
               <Text style={styles.infoLabel}>Location</Text>
               <View style={styles.infoRow}>
                 <Text style={styles.infoValue}>{fullAddress}</Text>
-                <Pressable style={styles.roundBtn} onPress={openMaps} hitSlop={8} accessibilityLabel="Open in maps">
-                  <Navigation size={18} color={colors.textSecondary} strokeWidth={2} />
-                </Pressable>
+                <PressableScale
+                  style={styles.roundBtn}
+                  scaleTo={pressScale.icon}
+                  dimTo={0.7}
+                  onPress={openMaps}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open in maps"
+                >
+                  <Navigation size={18} color={colors.textSecondary} strokeWidth={1.75} />
+                </PressableScale>
               </View>
               {latLng ? (
                 <VenueLocationMiniMap lat={latLng.lat} lng={latLng.lng} venueId={venue?.venue_id} />
@@ -168,12 +217,23 @@ export default function VenueActionBar({
             <View style={styles.infoBlock}>
               <Text style={styles.infoLabel}>Website</Text>
               <View style={styles.infoRow}>
-                <Pressable onPress={openWebsite} style={styles.websitePress}>
+                <Pressable
+                  onPress={openWebsite}
+                  style={({ pressed }) => [styles.websitePress, pressed && styles.pressedDim]}
+                  accessibilityRole="link"
+                >
                   <Text style={styles.websiteLink}>Visit Official Site</Text>
                 </Pressable>
-                <Pressable style={styles.roundBtn} onPress={openWebsite} hitSlop={8} accessibilityLabel="Open website">
-                  <Globe size={18} color={colors.textSecondary} strokeWidth={2} />
-                </Pressable>
+                <PressableScale
+                  style={styles.roundBtn}
+                  scaleTo={pressScale.icon}
+                  dimTo={0.7}
+                  onPress={openWebsite}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open website"
+                >
+                  <Globe size={18} color={colors.textSecondary} strokeWidth={1.75} />
+                </PressableScale>
               </View>
             </View>
           ) : null}
@@ -193,7 +253,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    minHeight: 45,
+    minHeight: 46,
     backgroundColor: colors.backgroundDark,
   },
   btnSaveText: {
@@ -208,7 +268,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    minHeight: 45,
+    minHeight: 46,
     backgroundColor: colors.backgroundElevated,
     borderWidth: 1,
     borderColor: colors.backgroundDark,
@@ -225,7 +285,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    minHeight: 45,
+    minHeight: 46,
     backgroundColor: colors.surface,
   },
   btnMutedText: {
@@ -260,7 +320,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     marginBottom: 6,
   },
-  infoRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.md },
+  infoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   infoValue: {
     flex: 1,
     fontSize: fontSizes.base,
@@ -268,7 +328,8 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     lineHeight: 24,
   },
-  websitePress: { flex: 1 },
+  websitePress: { flex: 1, minHeight: 44, justifyContent: 'center' },
+  pressedDim: { opacity: 0.6 },
   websiteLink: {
     fontSize: fontSizes.base,
     fontFamily: fontFamilies.interMedium,

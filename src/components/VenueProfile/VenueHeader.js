@@ -1,9 +1,10 @@
 import { View, Text, StyleSheet } from 'react-native'
 import { MapPin } from 'lucide-react-native'
-import { colors, fontSizes, fontFamilies, spacing, iconSizes } from '../../theme'
+import { colors, fontFamilies, spacing } from '../../theme'
 import { truncateToWords, formatPriceLevel } from '../../utils/venueProfileUtils'
 import { deriveBrowseTagPair } from '../../utils/browseVenueTags'
 import { venueNeighborhoodLabel } from '../../utils/venueNeighborhood'
+import RatingBadge from '../ui/RatingBadge'
 
 export default function VenueHeader({ venue }) {
   const neighborhood = venueNeighborhoodLabel(venue)
@@ -27,11 +28,7 @@ export default function VenueHeader({ venue }) {
         <Text style={styles.name} numberOfLines={3}>
           {venue?.name || 'Unnamed Venue'}
         </Text>
-        {rating != null && (
-          <View style={styles.ratingBadge}>
-            <Text style={styles.ratingBadgeText}>{rating}</Text>
-          </View>
-        )}
+        {rating != null && <RatingBadge value={rating} size="lg" style={styles.ratingBadge} />}
       </View>
 
       {segments.length > 0 ? (
@@ -82,23 +79,17 @@ const styles = StyleSheet.create({
     fontFamily: fontFamilies.frauncesSemiBold,
     color: colors.textPrimary,
   },
-  ratingBadge: {
-    minWidth: 50,
-    height: 33,
-    paddingHorizontal: 12,
-    justifyContent: 'center',
+  // Sits on the first line of the name.
+  ratingBadge: { marginTop: 4 },
+  tagRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    backgroundColor: '#be185d',
-    borderWidth: 1,
-    borderColor: colors.browseAccentBorder,
+    columnGap: 8,
+    rowGap: 4,
+    marginBottom: spacing.base,
   },
-  ratingBadgeText: {
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.frauncesSemiBold,
-    color: colors.textOnDark,
-  },
-  tagRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginBottom: spacing.base },
-  tagSegment: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  tagSegment: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   neighborhood: {
     fontSize: 11,
@@ -113,7 +104,7 @@ const styles = StyleSheet.create({
     fontFamily: fontFamilies.interMedium,
     letterSpacing: 1.16,
     textTransform: 'uppercase',
-    color: '#3f3f47',
+    color: colors.textPrimary,
   },
   pillTag: {
     fontSize: 11,
@@ -143,6 +134,6 @@ const styles = StyleSheet.create({
     fontSize: 18,
     lineHeight: 29,
     fontFamily: fontFamilies.frauncesItalic,
-    color: '#27272a',
+    color: colors.textPrimary,
   },
 })

@@ -5,9 +5,11 @@
  * A thumbs up is sent at once. A thumbs down is sent at once too, so the rating is never lost, and
  * then offers three one-tap reasons and an optional note that update it.
  */
-import React, { useState } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useState } from 'react'
+import { StyleSheet, Text, TextInput, View } from 'react-native'
 import { ThumbsDown, ThumbsUp } from 'lucide-react-native'
+import PressableScale from './ui/PressableScale'
+import { pressScale } from '../theme/motion'
 import {
   buildConciergeFeedbackBody,
   CONCIERGE_FEEDBACK_NOTE_MAX,
@@ -22,6 +24,8 @@ export default function ConciergeFeedback({ traceId }) {
   const [note, setNote] = useState('')
   const [noteSent, setNoteSent] = useState(false)
   const [failed, setFailed] = useState(false)
+  /** Presentation only: the note box's border darkens while it has the cursor. */
+  const [noteFocused, setNoteFocused] = useState(false)
 
   if (!traceId) return null
 
@@ -50,32 +54,41 @@ export default function ConciergeFeedback({ traceId }) {
     setNoteSent(true)
   }
 
-  const thumbColor = (value) => (rating === value ? colors.browseAccent : colors.textSecondary)
+  // The chosen thumb turns burgundy and fills in; the other stays a quiet outline.
+  const thumbProps = (value) =>
+    rating === value
+      ? { color: colors.browseAccent, fill: CHOSEN_FILL, strokeWidth: 2 }
+      : { color: colors.textSecondary, fill: 'transparent', strokeWidth: 1.75 }
+  const noteDisabled = !note.trim() || noteSent
 
   return (
     <View style={styles.wrap}>
       <View style={styles.row}>
         <Text style={styles.prompt}>{rating && !failed ? 'Thanks for the feedback.' : 'Was this helpful?'}</Text>
-        <Pressable
-          style={[styles.thumb, rating === 'up' && styles.thumbSelected]}
+        <PressableScale
+          style={styles.thumb}
+          scaleTo={pressScale.icon}
+          dimTo={0.6}
+          haptic="selection"
           onPress={() => rate('up')}
-          hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel="Helpful"
           accessibilityState={{ selected: rating === 'up' }}
         >
-          <ThumbsUp size={16} color={thumbColor('up')} strokeWidth={2} />
-        </Pressable>
-        <Pressable
-          style={[styles.thumb, rating === 'down' && styles.thumbSelected]}
+          <ThumbsUp size={18} {...thumbProps('up')} />
+        </PressableScale>
+        <PressableScale
+          style={styles.thumb}
+          scaleTo={pressScale.icon}
+          dimTo={0.6}
+          haptic="selection"
           onPress={() => rate('down')}
-          hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel="Not helpful"
           accessibilityState={{ selected: rating === 'down' }}
         >
-          <ThumbsDown size={16} color={thumbColor('down')} strokeWidth={2} />
-        </Pressable>
+          <ThumbsDown size={18} {...thumbProps('down')} />
+        </PressableScale>
       </View>
       {rating === 'down' ? (
         <View style={styles.detail}>
@@ -83,21 +96,24 @@ export default function ConciergeFeedback({ traceId }) {
             {CONCIERGE_FEEDBACK_REASONS.map((r) => {
               const selected = reason === r.id
               return (
-                <Pressable
+                <PressableScale
                   key={r.id}
                   style={[styles.reason, selected && styles.reasonSelected]}
+                  dimTo={selected ? 1 : 0.7}
+                  haptic="selection"
                   onPress={() => pickReason(r.id)}
+                  hitSlop={REASON_HIT_SLOP}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                 >
                   <Text style={[styles.reasonText, selected && styles.reasonTextSelected]}>{r.label}</Text>
-                </Pressable>
+                </PressableScale>
               )
             })}
           </View>
           <View style={styles.noteRow}>
             <TextInput
-              style={styles.noteInput}
+              style={[styles.noteInput, noteFocused && styles.noteInputFocused]}
               value={note}
               onChangeText={(text) => {
                 setNote(text)
@@ -108,16 +124,22 @@ export default function ConciergeFeedback({ traceId }) {
               maxLength={CONCIERGE_FEEDBACK_NOTE_MAX}
               returnKeyType="send"
               onSubmitEditing={sendNote}
+              onFocus={() => setNoteFocused(true)}
+              onBlur={() => setNoteFocused(false)}
               accessibilityLabel="Tell us more (optional)"
             />
-            <Pressable
-              style={[styles.noteButton, (!note.trim() || noteSent) && styles.noteButtonDisabled]}
+            <PressableScale
+              style={[styles.noteButton, noteDisabled && styles.noteButtonDisabled]}
+              haptic="tap"
               onPress={sendNote}
-              disabled={!note.trim() || noteSent}
+              disabled={noteDisabled}
               accessibilityRole="button"
+              accessibilityState={{ disabled: noteDisabled }}
             >
-              <Text style={styles.noteButtonText}>{noteSent ? 'Sent' : 'Send'}</Text>
-            </Pressable>
+              <Text style={[styles.noteButtonText, noteDisabled && styles.noteButtonTextDisabled]}>
+                {noteSent ? 'Sent' : 'Send'}
+              </Text>
+            </PressableScale>
           </View>
         </View>
       ) : null}
@@ -126,54 +148,79 @@ export default function ConciergeFeedback({ traceId }) {
   )
 }
 
+/** Burgundy (#9d174d) at low strength, inside the chosen thumb. */
+const CHOSEN_FILL = 'rgba(157, 23, 77, 0.16)'
+/** A reason is 36 points tall; this brings its touch area up to 44. */
+const REASON_HIT_SLOP = { top: 4, bottom: 4 }
+
 const styles = StyleSheet.create({
-  wrap: { marginTop: spacing.xs, paddingLeft: spacing.xs, maxWidth: '85%' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  prompt: { fontSize: fontSizes.xs, color: colors.textSecondary, marginRight: spacing.xs },
+  // Sits flush with the answer's text, which runs the full width of the page.
+  wrap: { alignSelf: 'stretch' },
+  row: { flexDirection: 'row', alignItems: 'center' },
+  prompt: {
+    fontSize: fontSizes.xs,
+    lineHeight: 16,
+    fontFamily: fontFamilies.inter,
+    color: colors.textSecondary,
+    marginRight: spacing.xs,
+  },
   thumb: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'transparent',
   },
-  thumbSelected: { borderColor: colors.browseAccent },
-  detail: { marginTop: spacing.xs, gap: spacing.sm },
+  detail: { marginTop: spacing.xs, gap: spacing.md },
   reasons: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   reason: {
-    paddingVertical: 6,
+    minHeight: 36,
     paddingHorizontal: spacing.md,
-    borderRadius: 999,
+    justifyContent: 'center',
     borderWidth: 1,
-    borderColor: colors.borderLight,
-    backgroundColor: colors.surfaceLight,
+    borderColor: colors.borderInput,
+    backgroundColor: colors.backgroundElevated,
   },
   reasonSelected: { borderColor: colors.browseAccent, backgroundColor: colors.browseAccent },
-  reasonText: { fontSize: fontSizes.xs, fontFamily: fontFamilies.interMedium, color: colors.textPrimary },
+  reasonText: { fontSize: fontSizes.xs, lineHeight: 16, fontFamily: fontFamilies.interMedium, color: colors.textPrimary },
   reasonTextSelected: { color: colors.textOnDark },
   noteRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   noteInput: {
     flex: 1,
-    minHeight: 36,
-    paddingVertical: 6,
+    minWidth: 0,
+    height: 44,
+    paddingVertical: 0,
     paddingHorizontal: spacing.md,
-    borderRadius: 8,
     borderWidth: 1,
-    borderColor: colors.borderLight,
+    borderColor: colors.borderInput,
+    backgroundColor: colors.backgroundElevated,
     fontSize: fontSizes.sm,
+    fontFamily: fontFamilies.inter,
     color: colors.textPrimary,
   },
+  noteInputFocused: { borderColor: colors.textSecondary },
   noteButton: {
-    minHeight: 36,
-    paddingHorizontal: spacing.md,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
+    height: 44,
+    minWidth: 64,
+    paddingHorizontal: spacing.base,
+    alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.textPrimary,
   },
-  noteButtonDisabled: { opacity: 0.5 },
-  noteButtonText: { fontSize: fontSizes.sm, fontFamily: fontFamilies.interMedium, color: colors.textPrimary },
-  error: { marginTop: spacing.xs, fontSize: fontSizes.xs, color: colors.error },
+  noteButtonDisabled: { borderColor: colors.border },
+  noteButtonText: {
+    fontSize: fontSizes.meta,
+    fontFamily: fontFamilies.interBold,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    color: colors.textPrimary,
+  },
+  noteButtonTextDisabled: { color: colors.textMuted },
+  error: {
+    marginBottom: spacing.xs,
+    fontSize: fontSizes.xs,
+    lineHeight: 16,
+    fontFamily: fontFamilies.inter,
+    color: colors.error,
+  },
 })

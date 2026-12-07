@@ -4,14 +4,17 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  Pressable,
   ActivityIndicator,
 } from 'react-native'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Check } from 'lucide-react-native'
 import { useAuth } from '../contexts/AuthContext'
 import { getGroupedPreferences, getUserPreferenceIds, saveUserPreferences } from '../utils/preferences'
-import { colors, fontSizes, fontFamilies, spacing, borderRadius } from '../theme'
+import { colors, fontSizes, fontFamilies, spacing } from '../theme'
+import PressableScale from '../components/ui/PressableScale'
+import FadeInView from '../components/ui/FadeInView'
+import { EmptyState, ErrorNotice, LoadingState } from '../components/ui/StateViews'
+import { haptics } from '../utils/haptics'
 
 /**
  * Same per-category caps as web `GroupedPreferences.jsx` (slug → max selections).
@@ -27,7 +30,6 @@ const CATEGORY_LIMITS = {
 
 export default function EditPreferencesScreen() {
   const navigation = useNavigation()
-  const insets = useSafeAreaInsets()
   const { user } = useAuth()
 
   const [categories, setCategories] = useState([])
@@ -103,6 +105,7 @@ export default function EditPreferencesScreen() {
     const cat = categories.find((c) => c.preference_category_id === pref.preference_category_id)
     const isSelected = selectedIds.includes(pref.preference_master_id)
     if (isSelected || canSelectMore(cat)) {
+      haptics.selection()
       setSelectedIds((prev) =>
         prev.includes(pref.preference_master_id)
           ? prev.filter((x) => x !== pref.preference_master_id)
@@ -126,98 +129,130 @@ export default function EditPreferencesScreen() {
     const refreshed = await getUserPreferenceIds(user.id)
     setSelectedIds(refreshed)
     setSuccess('Preferences saved successfully!')
+    haptics.success()
     setTimeout(() => setSuccess(null), 3000)
   }
 
   if (loading && !hasLoadedOnce.current) {
     return (
-      <View style={[styles.center, { paddingTop: insets.top }]}>
-        <ActivityIndicator size="large" color={colors.profileAccent} />
+      <View style={styles.root}>
+        <LoadingState />
       </View>
     )
   }
 
+  const nothingToChoose = categories.length === 0
+
   return (
-    <ScrollView
-      style={styles.root}
-      contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing['2xl'] }]}
-      keyboardShouldPersistTaps="handled"
-    >
-      <Text style={styles.intro}>
-        Express your taste — select what you love. Tap Save preferences when you are done.
-      </Text>
-
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      {success ? <Text style={styles.success}>{success}</Text> : null}
-
-      {categories.length === 0 || preferences.length === 0 ? (
-        <Text style={styles.empty}>No preferences available.</Text>
-      ) : (
-        categories.map((category) => {
-          const prefs = prefsByCategory(category.preference_category_id)
-          if (prefs.length === 0) return null
-
-          const selectedCount = selectedInCategory(category.preference_category_id).length
-          const limit = category?.slug ? CATEGORY_LIMITS[category.slug] : null
-          const limitLabel = limit != null ? ` (${selectedCount}/${limit})` : ''
-
-          return (
-            <View key={category.preference_category_id} style={styles.section}>
-              <Text style={styles.sectionTitle}>
-                {category.name}
-                {limit != null ? <Text style={styles.limitText}>{limitLabel}</Text> : null}
-              </Text>
-              <View style={styles.chipWrap}>
-                {prefs.map((pref) => {
-                  const isSelected = selectedIds.includes(pref.preference_master_id)
-                  const cat = category
-                  const disabled = !isSelected && !canSelectMore(cat)
-                  return (
-                    <Pressable
-                      key={pref.preference_master_id}
-                      style={({ pressed }) => [
-                        styles.chip,
-                        isSelected && styles.chipSelected,
-                        disabled && styles.chipDisabled,
-                        pressed && !disabled && styles.chipPressed,
-                      ]}
-                      onPress={() => handleToggle(pref)}
-                      disabled={disabled}
-                    >
-                      <Text
-                        style={[styles.chipLabel, isSelected && styles.chipLabelSelected]}
-                        numberOfLines={2}
-                      >
-                        {pref.preference_name}
-                      </Text>
-                    </Pressable>
-                  )
-                })}
-              </View>
-            </View>
-          )
-        })
-      )}
-
-      <Pressable
-        style={[styles.saveBtn, saving && styles.saveBtnDisabled]}
-        onPress={handleSave}
-        disabled={saving || categories.length === 0}
+    <View style={styles.root}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
       >
-        {saving ? (
-          <ActivityIndicator color={colors.textOnDark} />
+        <Text style={styles.intro}>
+          Express your taste — select what you love. Tap Save preferences when you are done.
+        </Text>
+
+        {categories.length === 0 || preferences.length === 0 ? (
+          <EmptyState message="No preferences available." />
         ) : (
-          <Text style={styles.saveBtnText}>Save preferences</Text>
+          <FadeInView>
+            {categories.map((category) => {
+              const prefs = prefsByCategory(category.preference_category_id)
+              if (prefs.length === 0) return null
+
+              const selectedCount = selectedInCategory(category.preference_category_id).length
+              const limit = category?.slug ? CATEGORY_LIMITS[category.slug] : null
+              const limitLabel = limit != null ? ` (${selectedCount}/${limit})` : ''
+
+              return (
+                <View key={category.preference_category_id} style={styles.section}>
+                  <Text style={styles.sectionTitle} accessibilityRole="header">
+                    {category.name}
+                    {limit != null ? <Text style={styles.limitText}>{limitLabel}</Text> : null}
+                  </Text>
+                  <View style={styles.chipWrap}>
+                    {prefs.map((pref) => {
+                      const isSelected = selectedIds.includes(pref.preference_master_id)
+                      const cat = category
+                      const disabled = !isSelected && !canSelectMore(cat)
+                      return (
+                        <PressableScale
+                          key={pref.preference_master_id}
+                          style={[styles.chip, isSelected && styles.chipSelected, disabled && styles.chipOff]}
+                          dimTo={isSelected ? 1 : 0.7}
+                          hitSlop={CHIP_HIT_SLOP}
+                          onPress={() => handleToggle(pref)}
+                          disabled={disabled}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: isSelected, disabled }}
+                          accessibilityLabel={pref.preference_name}
+                        >
+                          <Text
+                            style={[
+                              styles.chipLabel,
+                              isSelected && styles.chipLabelSelected,
+                              disabled && styles.chipLabelOff,
+                            ]}
+                            numberOfLines={2}
+                          >
+                            {pref.preference_name}
+                          </Text>
+                        </PressableScale>
+                      )
+                    })}
+                  </View>
+                </View>
+              )
+            })}
+          </FadeInView>
         )}
-      </Pressable>
-    </ScrollView>
+      </ScrollView>
+
+      {/* Saving, and what came of it, stay in view however far the lists above are scrolled. */}
+      <View style={styles.footer}>
+        <ErrorNotice message={error} style={styles.footerNotice} />
+        {success ? (
+          <View style={styles.saved} accessibilityRole="alert">
+            <Check size={16} color={colors.success} strokeWidth={2.5} />
+            <Text style={styles.savedText}>{success}</Text>
+          </View>
+        ) : null}
+        <View style={nothingToChoose && !saving ? styles.saveBtnOff : null}>
+          <PressableScale
+            style={styles.saveBtn}
+            onPress={handleSave}
+            disabled={saving || nothingToChoose}
+            accessibilityRole="button"
+            accessibilityLabel="Save preferences"
+            accessibilityState={{ disabled: saving || nothingToChoose, busy: saving }}
+          >
+            {saving ? (
+              <ActivityIndicator size="small" color={colors.textOnDark} />
+            ) : (
+              <Text style={styles.saveBtnText}>Save preferences</Text>
+            )}
+          </PressableScale>
+        </View>
+      </View>
+    </View>
   )
 }
 
+// A chip is 40 pt tall with 8 pt between rows; this makes each one a 44 pt target without the
+// targets of neighbouring rows overlapping.
+const CHIP_HIT_SLOP = { top: 2, bottom: 2 }
+
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.lg },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background },
+  root: { flex: 1, backgroundColor: colors.backgroundCanvas },
+  scroll: { flex: 1 },
+  content: {
+    flexGrow: 1,
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.base,
+  },
   intro: {
     fontSize: fontSizes.sm,
     fontFamily: fontFamilies.inter,
@@ -225,20 +260,17 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     marginBottom: spacing.lg,
   },
-  error: { fontSize: fontSizes.sm, color: colors.error, marginBottom: spacing.sm },
-  success: { fontSize: fontSizes.sm, color: colors.success, marginBottom: spacing.sm },
-  empty: { fontSize: fontSizes.sm, color: colors.textMuted, marginBottom: spacing.lg },
+  // One category: a rule, its name, its choices. No box around it.
   section: {
-    marginBottom: spacing.xl,
-    backgroundColor: colors.backgroundElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-    padding: spacing.base,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.xl,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.borderInput,
   },
   sectionTitle: {
-    fontSize: fontSizes.base,
-    fontFamily: fontFamilies.frauncesSemiBold,
+    fontSize: 22,
+    lineHeight: 28,
+    fontFamily: fontFamilies.frauncesRegular,
     color: colors.textPrimary,
     marginBottom: spacing.md,
   },
@@ -253,43 +285,73 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   chip: {
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.full,
+    minHeight: 40,
+    minWidth: 44,
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderInput,
     backgroundColor: colors.backgroundElevated,
     maxWidth: '100%',
   },
-  chipPressed: { opacity: 0.85 },
   chipSelected: {
-    backgroundColor: colors.profileAccent,
-    borderColor: colors.profileAccentPressed,
+    backgroundColor: colors.browseAccent,
+    borderColor: colors.browseAccent,
   },
-  chipDisabled: {
-    opacity: 0.45,
+  // The category is full: what is left cannot be picked until something is taken off.
+  chipOff: {
+    backgroundColor: 'transparent',
+    borderColor: colors.border,
   },
   chipLabel: {
     fontSize: fontSizes.sm,
+    lineHeight: 20,
     fontFamily: fontFamilies.interMedium,
     color: colors.textPrimary,
   },
   chipLabelSelected: {
     color: colors.textOnDark,
   },
+  chipLabelOff: {
+    color: colors.textMuted,
+  },
+  footer: {
+    paddingTop: spacing.md,
+    paddingBottom: spacing.md,
+    paddingHorizontal: spacing.xl,
+    backgroundColor: colors.backgroundCanvas,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.borderInput,
+  },
+  footerNotice: { marginBottom: spacing.md },
+  saved: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  savedText: {
+    flex: 1,
+    fontSize: fontSizes.sm,
+    lineHeight: 20,
+    fontFamily: fontFamilies.interMedium,
+    color: colors.textPrimary,
+  },
   saveBtn: {
-    marginTop: spacing.md,
-    backgroundColor: colors.backgroundDark,
-    borderRadius: borderRadius.full,
-    paddingVertical: 16,
+    height: 52,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 52,
+    backgroundColor: colors.browseAccent,
   },
-  saveBtnDisabled: { opacity: 0.7 },
+  // Wraps the button when there is nothing to save (PressableScale owns the button's own opacity).
+  saveBtnOff: { opacity: 0.45 },
   saveBtnText: {
-    fontSize: fontSizes.base,
-    fontFamily: fontFamilies.interSemiBold,
+    fontSize: fontSizes.xs,
+    fontFamily: fontFamilies.interBold,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
     color: colors.textOnDark,
   },
 })

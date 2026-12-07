@@ -1,17 +1,23 @@
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import {
   View,
   Text,
   StyleSheet,
   TextInput,
-  Pressable,
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   ScrollView,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { authColors, authFonts, authSpacing } from '../../theme/authTheme'
+import { authColors, authSpacing } from '../../theme/authTheme'
+import {
+  authFormStyles,
+  onboardingHeaderStyles,
+  onboardingScrollContentBase,
+} from '../../theme/onboardingLayout'
+import { useOnboardingHeader } from '../../components/onboarding/useOnboardingHeader'
+import PressableScale from '../../components/ui/PressableScale'
+import { ErrorNotice } from '../../components/ui/StateViews'
 import { useAuth } from '../../contexts/AuthContext'
 
 export default function SignInScreen({ navigation }) {
@@ -21,6 +27,9 @@ export default function SignInScreen({ navigation }) {
   const [password, setPassword] = useState('')
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(false)
+  // Which field has the cursor, for its outline only.
+  const [focusedField, setFocusedField] = useState(null)
+  const passwordRef = useRef(null)
 
   const onSubmit = async () => {
     setErr('')
@@ -40,26 +49,31 @@ export default function SignInScreen({ navigation }) {
     }
   }
 
+  // The same back arrow, in the same place, as the sign-up steps.
+  const onBack = useCallback(() => navigation.goBack(), [navigation])
+  useOnboardingHeader(navigation, onBack)
+
+  const blur = (name) => setFocusedField((f) => (f === name ? null : f))
+
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={styles.flex}>
+      {/* The scroll view makes room for the keyboard itself and keeps the field being typed in
+          above it (iOS); Android resizes the window. */}
       <ScrollView
         style={styles.flex}
-        contentContainerStyle={[
-          styles.content,
-          { paddingTop: insets.top + authSpacing.md, paddingBottom: insets.bottom + authSpacing.xl },
-        ]}
+        contentContainerStyle={onboardingScrollContentBase(insets, 0)}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        automaticallyAdjustKeyboardInsets
       >
-        <Pressable onPress={() => navigation.goBack()} hitSlop={12}>
-          <Text style={styles.back}>Back</Text>
-        </Pressable>
+        <Text style={[onboardingHeaderStyles.title, styles.title]} accessibilityRole="header">
+          Sign In
+        </Text>
+        <ErrorNotice message={err} style={authFormStyles.notice} />
 
-        <Text style={styles.title}>Sign In</Text>
-        {err ? <Text style={styles.error}>{err}</Text> : null}
-
-        <Text style={styles.label}>Email</Text>
+        <Text style={authFormStyles.label}>Email</Text>
         <TextInput
-          style={styles.input}
+          style={[authFormStyles.input, focusedField === 'email' && authFormStyles.inputFocused]}
           value={email}
           onChangeText={setEmail}
           placeholder="you@example.com"
@@ -67,70 +81,82 @@ export default function SignInScreen({ navigation }) {
           keyboardType="email-address"
           autoCapitalize="none"
           autoCorrect={false}
+          autoComplete="email"
+          textContentType="username"
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => passwordRef.current?.focus()}
+          onFocus={() => setFocusedField('email')}
+          onBlur={() => blur('email')}
+          accessibilityLabel="Email"
         />
 
-        <Text style={styles.label}>Password</Text>
+        <Text style={authFormStyles.label}>Password</Text>
         <TextInput
-          style={styles.input}
+          ref={passwordRef}
+          style={[authFormStyles.input, focusedField === 'password' && authFormStyles.inputFocused]}
           value={password}
           onChangeText={setPassword}
           placeholder="Password"
           placeholderTextColor={authColors.textMuted}
           secureTextEntry
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="current-password"
+          textContentType="password"
+          returnKeyType="go"
+          onSubmitEditing={() => {
+            if (!loading) onSubmit()
+          }}
+          onFocus={() => setFocusedField('password')}
+          onBlur={() => blur('password')}
+          accessibilityLabel="Password"
         />
 
-        <Pressable onPress={() => navigation.navigate('ForgotPassword')}>
-          <Text style={styles.link}>Forgot password?</Text>
-        </Pressable>
+        <PressableScale
+          style={[authFormStyles.link, styles.forgot]}
+          dimTo={0.6}
+          onPress={() => navigation.navigate('ForgotPassword')}
+          accessibilityRole="button"
+        >
+          <Text style={[authFormStyles.linkText, authFormStyles.linkAccent]}>Forgot password?</Text>
+        </PressableScale>
 
-        <Pressable style={[styles.btn, loading && styles.disabled]} onPress={onSubmit} disabled={loading}>
+        <PressableScale
+          style={authFormStyles.primaryBtn}
+          onPress={onSubmit}
+          disabled={loading}
+          accessibilityRole="button"
+          accessibilityLabel="Sign In"
+          accessibilityState={{ disabled: loading, busy: loading }}
+        >
           {loading ? (
             <ActivityIndicator color={authColors.onAccent} />
           ) : (
-            <Text style={styles.btnText}>Sign In</Text>
+            <Text style={authFormStyles.primaryBtnText}>Sign In</Text>
           )}
-        </Pressable>
+        </PressableScale>
 
-        <Pressable style={styles.footer} onPress={() => navigation.navigate('GetStarted')}>
-          <Text style={styles.footerText}>Don't have an account? Create one</Text>
-        </Pressable>
+        <PressableScale
+          style={[authFormStyles.link, styles.footer]}
+          dimTo={0.6}
+          onPress={() => navigation.navigate('GetStarted')}
+          accessibilityRole="button"
+          accessibilityLabel="Don't have an account? Create one"
+        >
+          <Text style={authFormStyles.linkText}>
+            Don't have an account? <Text style={authFormStyles.linkAccent}>Create one</Text>
+          </Text>
+        </PressableScale>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: authColors.canvas },
-  content: { paddingHorizontal: authSpacing.lg, maxWidth: 520, width: '100%', alignSelf: 'center' },
-  back: { fontFamily: authFonts.interMedium, fontSize: 14, color: authColors.textPrimary, marginBottom: authSpacing.lg },
-  title: { fontFamily: authFonts.fraunces, fontSize: 40, color: authColors.textPrimary, marginBottom: authSpacing.xl },
-  label: { fontFamily: authFonts.interMedium, fontSize: 14, color: authColors.textPrimary, marginBottom: authSpacing.xs },
-  input: {
-    borderWidth: 1,
-    borderColor: authColors.border,
-    paddingHorizontal: authSpacing.md,
-    paddingVertical: 14,
-    fontSize: 16,
-    fontFamily: authFonts.inter,
-    color: authColors.inputText,
-    marginBottom: authSpacing.md,
-    backgroundColor: authColors.surface,
-  },
-  link: {
-    fontFamily: authFonts.interMedium,
-    fontSize: 14,
-    color: authColors.accent,
-    marginBottom: authSpacing.lg,
-  },
-  error: { fontFamily: authFonts.inter, fontSize: 14, color: authColors.error, marginBottom: authSpacing.md },
-  btn: {
-    backgroundColor: authColors.accent,
-    height: 56,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  btnText: { fontFamily: authFonts.interMedium, fontSize: 16, color: authColors.onAccent },
-  footer: { marginTop: authSpacing.xl, alignItems: 'center' },
-  footerText: { fontFamily: authFonts.interMedium, fontSize: 14, color: authColors.textSecondary },
-  disabled: { opacity: 0.7 },
+  // No line of explanation under this title, so it carries the gap to the form itself.
+  title: { marginBottom: authSpacing.xl },
+  forgot: { alignSelf: 'flex-start', marginTop: -authSpacing.xs, marginBottom: authSpacing.sm },
+  footer: { marginTop: authSpacing.md, alignItems: 'center' },
 })

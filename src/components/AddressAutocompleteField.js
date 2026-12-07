@@ -7,15 +7,18 @@ import {
   ActivityIndicator,
   StyleSheet,
   ScrollView,
-  Platform,
   Keyboard,
 } from 'react-native'
 import { MapPin } from 'lucide-react-native'
 import { authColors, authFonts, authSpacing } from '../theme/authTheme'
+import { haptics } from '../utils/haptics'
 import PoweredByGoogle from './PoweredByGoogle'
 
 /**
  * Address search input + suggestions; styled as one bordered control (onboarding / settings).
+ *
+ * `inputRef` lets the form move the cursor here from the field before it. `chromeStyle` lets a
+ * screen match the outline to its own fields.
  */
 export default function AddressAutocompleteField({
   value,
@@ -30,6 +33,8 @@ export default function AddressAutocompleteField({
   testID,
   onInputFocus,
   onInputBlur,
+  inputRef,
+  chromeStyle,
 }) {
   const [focused, setFocused] = useState(false)
   const open = predictions.length > 0
@@ -39,14 +44,9 @@ export default function AddressAutocompleteField({
 
   return (
     <View style={styles.outer}>
-      <View
-        style={[
-          styles.chrome,
-          focused && styles.chromeFocused,
-          (open || showLoader) && styles.chromeRoundedBottom,
-        ]}
-      >
+      <View style={[styles.chrome, chromeStyle, focused && styles.chromeFocused]}>
         <TextInput
+          ref={inputRef}
           testID={testID}
           style={[
             styles.input,
@@ -73,7 +73,7 @@ export default function AddressAutocompleteField({
         />
 
         {showLoader ? (
-          <View style={styles.loadingInset}>
+          <View style={styles.loadingInset} accessibilityRole="progressbar" accessibilityLabel="Searching addresses">
             <ActivityIndicator size="small" color={authColors.accent} />
             <Text style={styles.loadingHint}>Searching addresses…</Text>
           </View>
@@ -89,16 +89,23 @@ export default function AddressAutocompleteField({
               nestedScrollEnabled
               showsVerticalScrollIndicator={predictions.length > 4}
             >
-              {predictions.map((p) => (
+              {predictions.map((p, i) => (
                 <Pressable
                   key={p.placeId}
-                  style={({ pressed }) => [styles.suggestionRow, pressed && styles.suggestionPressed]}
+                  style={({ pressed }) => [
+                    styles.suggestionRow,
+                    i > 0 && styles.suggestionRowDivider,
+                    pressed && styles.suggestionPressed,
+                  ]}
                   onPressIn={() => {
+                    haptics.selection()
                     onSelectPrediction(p)
                     Keyboard.dismiss()
                   }}
+                  accessibilityRole="button"
+                  accessibilityLabel={p.description}
                 >
-                  <MapPin size={18} color={authColors.textMuted} style={styles.pinIcon} strokeWidth={2} />
+                  <MapPin size={16} color={authColors.textSecondary} style={styles.pinIcon} strokeWidth={1.75} />
                   <Text style={styles.suggestionText} numberOfLines={2}>
                     {p.description}
                   </Text>
@@ -117,40 +124,17 @@ export default function AddressAutocompleteField({
 
 const styles = StyleSheet.create({
   outer: { width: '100%' },
+  // One flat, square outline around the field and its suggestions: the list opens inside the form
+  // (it pushes the rest down), so it is part of the page, not something floating over it.
   chrome: {
     width: '100%',
     borderWidth: 1,
     borderColor: authColors.border,
     backgroundColor: authColors.surface,
     overflow: 'hidden',
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.08,
-        shadowRadius: 6,
-      },
-      android: { elevation: 2 },
-    }),
-  },
-  chromeRoundedBottom: {
-    borderBottomLeftRadius: 10,
-    borderBottomRightRadius: 10,
-    ...Platform.select({
-      ios: {
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.12,
-        shadowRadius: 12,
-      },
-      android: { elevation: 6 },
-    }),
   },
   chromeFocused: {
-    borderColor: authColors.accent,
-    ...Platform.select({
-      ios: { shadowOpacity: 0.1 },
-      android: { elevation: 3 },
-    }),
+    borderColor: authColors.textPrimary,
   },
   input: {
     paddingHorizontal: authSpacing.md,
@@ -168,35 +152,40 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: authSpacing.sm,
     paddingHorizontal: authSpacing.md,
-    paddingBottom: authSpacing.sm,
+    paddingBottom: 12,
   },
   loadingHint: {
     fontFamily: authFonts.inter,
     fontSize: 13,
+    lineHeight: 18,
     color: authColors.textSecondary,
   },
   divider: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: authColors.border,
-    marginHorizontal: authSpacing.md,
   },
   dropdownScroll: {
     maxHeight: 240,
   },
   dropdownContent: {
-    paddingBottom: authSpacing.xs,
+    paddingBottom: 0,
   },
   attribution: {
     paddingRight: 12,
     paddingBottom: 4,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: authColors.border,
   },
   suggestionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
+    minHeight: 48,
+    paddingVertical: 12,
     paddingHorizontal: authSpacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: authColors.border,
+  },
+  suggestionRowDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: authColors.border,
   },
   suggestionPressed: { backgroundColor: 'rgba(157, 23, 77, 0.06)' },
   pinIcon: { marginRight: 12 },

@@ -4,10 +4,7 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  TouchableOpacity,
-  Pressable,
   Image,
-  ActivityIndicator,
   Alert,
 } from 'react-native'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
@@ -25,8 +22,15 @@ import {
 import { getUserTopTenVenues, getUserTopTenEligibility } from '../services/userTopTen'
 import { getFollowCounts } from '../services/follows'
 import TrendingVenueRow from '../components/TrendingVenueRow'
-import { Plus, Settings } from 'lucide-react-native'
-import { colors, fontSizes, fontWeights, fontFamilies, spacing } from '../theme'
+import { ChevronRight, Plus, Settings } from 'lucide-react-native'
+import { colors, fontSizes, fontFamilies, spacing, pressScale } from '../theme'
+import PressableScale from '../components/ui/PressableScale'
+import FadeImage from '../components/ui/FadeImage'
+import FadeInView from '../components/ui/FadeInView'
+import RatingBadge from '../components/ui/RatingBadge'
+import VenueRow from '../components/ui/VenueRow'
+import { EmptyState, LoadingState } from '../components/ui/StateViews'
+import { haptics } from '../utils/haptics'
 import { WRITE_REVIEW_ORIGIN } from '../navigation/writeReviewOrigin'
 import { LIST_BUILDER_ORIGIN_PROFILE } from '../constants/listBuilderOrigin'
 import ProfilePhotoViewerModal from '../components/ProfilePhotoViewerModal'
@@ -290,158 +294,185 @@ export default function ProfileScreen() {
   }, [user?.id, avatarBusy])
 
   if (loading && !profile) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={colors.browseAccent} />
-      </View>
-    )
+    return <LoadingState style={styles.center} />
   }
 
   return (
     <>
+    {/* The status bar area belongs to the screen, not the scrolling page, so the page never slides under the clock. */}
+    <View style={[styles.container, { paddingTop: insets.top }]}>
+    <FadeInView style={styles.scroll}>
     <ScrollView
       ref={scrollRef}
-      style={styles.container}
+      style={styles.scroll}
       scrollEventThrottle={16}
+      showsVerticalScrollIndicator={false}
       onScroll={(e) => {
         scrollYTracked.current = e.nativeEvent.contentOffset.y
       }}
       contentContainerStyle={[
         styles.content,
-        { paddingTop: Math.max(spacing.lg, insets.top) + spacing.md },
+        { paddingTop: Math.max(spacing.lg, insets.top) + spacing.md - insets.top },
       ]}
     >
       <View style={styles.profileHeader}>
         <View style={styles.identityTopRow}>
-          <View style={styles.avatarRow}>
-            <Pressable
-              onPress={() => setPhotoViewerVisible(true)}
-              style={({ pressed }) => [styles.avatarWrapper, pressed && styles.avatarWrapperPressed]}
-              accessibilityRole="button"
-              accessibilityLabel="View profile photo"
-            >
-              <View style={styles.avatarPlaceholder}>
-                {profile?.avatar_url ? (
-                  <Image source={{ uri: profile.avatar_url }} style={styles.avatar} resizeMode="cover" />
-                ) : (
-                  <Text style={styles.avatarText}>{(displayName || '?')[0]}</Text>
-                )}
-              </View>
-              <View style={styles.avatarAddBadge} pointerEvents="none">
-                <Plus size={14} color="#FFFFFF" strokeWidth={2.5} />
-              </View>
-            </Pressable>
-          </View>
-          <TouchableOpacity
+          <PressableScale
+            onPress={() => setPhotoViewerVisible(true)}
+            style={styles.avatarWrapper}
+            dimTo={0.9}
+            accessibilityRole="button"
+            accessibilityLabel="View profile photo"
+          >
+            <View style={styles.avatarPlaceholder}>
+              {profile?.avatar_url ? (
+                <Image source={{ uri: profile.avatar_url }} style={styles.avatar} resizeMode="cover" />
+              ) : (
+                <Text style={styles.avatarText}>{(displayName || '?')[0]}</Text>
+              )}
+            </View>
+            <View style={styles.avatarAddBadge} pointerEvents="none">
+              <Plus size={14} color={colors.textOnDark} strokeWidth={2.5} />
+            </View>
+          </PressableScale>
+          <PressableScale
             style={styles.gearBtn}
             onPress={handleOpenSettings}
-            hitSlop={12}
+            scaleTo={pressScale.icon}
+            dimTo={0.6}
             accessibilityRole="button"
             accessibilityLabel="Settings"
           >
-            <Settings size={22} color={colors.textPrimary} strokeWidth={2} />
-          </TouchableOpacity>
+            <Settings size={22} color={colors.textPrimary} strokeWidth={1.75} />
+          </PressableScale>
         </View>
-        <View style={styles.nameColumn}>
-          <Text style={styles.displayName}>{displayName}</Text>
-          {handle ? <Text style={styles.handle}>{handle}</Text> : null}
-        </View>
+        <Text style={styles.displayName} accessibilityRole="header">
+          {displayName}
+        </Text>
+        {handle ? <Text style={styles.handle}>{handle}</Text> : null}
 
         <View style={styles.stats}>
-          <Pressable style={[styles.statCell, styles.statCellDivider]} onPress={openFollowers}>
+          <PressableScale
+            style={[styles.statCell, styles.statCellDivider]}
+            onPress={openFollowers}
+            dimTo={0.6}
+            accessibilityRole="button"
+            accessibilityLabel={`${followCounts.followers} Followers`}
+          >
             <Text style={styles.statValue}>{followCounts.followers}</Text>
             <Text style={styles.statLabel}>Followers</Text>
-          </Pressable>
-          <Pressable style={[styles.statCell, styles.statCellDivider]} onPress={openFollowing}>
+          </PressableScale>
+          <PressableScale
+            style={[styles.statCell, styles.statCellDivider]}
+            onPress={openFollowing}
+            dimTo={0.6}
+            accessibilityRole="button"
+            accessibilityLabel={`${followCounts.following} Following`}
+          >
             <Text style={styles.statValue}>{followCounts.following}</Text>
             <Text style={styles.statLabel}>Following</Text>
-          </Pressable>
-          <Pressable style={styles.statCell} onPress={scrollToReviews}>
+          </PressableScale>
+          <PressableScale
+            style={styles.statCell}
+            onPress={scrollToReviews}
+            dimTo={0.6}
+            accessibilityRole="button"
+            accessibilityLabel={`${myReviews.length} Reviews`}
+          >
             <Text style={styles.statValue}>{myReviews.length}</Text>
             <Text style={styles.statLabel}>Reviews</Text>
-          </Pressable>
+          </PressableScale>
         </View>
 
         <View style={styles.actionRow}>
-          <TouchableOpacity style={styles.writeReviewBtn} onPress={handleWriteReview} activeOpacity={0.8}>
-            <Text style={styles.writeReviewText}>Write review</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.editProfileBtn} onPress={handleEditProfile} activeOpacity={0.8}>
-            <Text style={styles.editProfileText}>Edit profile</Text>
-          </TouchableOpacity>
+          <PressableScale style={styles.primaryBtn} onPress={handleWriteReview} accessibilityRole="button">
+            <Text style={styles.primaryBtnText}>Write review</Text>
+          </PressableScale>
+          <PressableScale style={styles.secondaryBtn} onPress={handleEditProfile} accessibilityRole="button">
+            <Text style={styles.secondaryBtnText}>Edit profile</Text>
+          </PressableScale>
         </View>
       </View>
 
       {/* Figma AppLayout 63:565 — Top 5 */}
       <View style={styles.top5Section}>
-        <View style={styles.top5Header}>
-          <Text style={styles.top5Title}>Top 5</Text>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle} accessibilityRole="header">
+            Top 5
+          </Text>
           {topTenEligibility.has_unlocked_top_five && topTen.length > 5 ? (
-            <Pressable onPress={openReviewedVenuesList} hitSlop={8}>
-              <Text style={styles.top5ViewAllText}>
-                View all <Text style={styles.top5ViewAllChev}>›</Text>
-              </Text>
-            </Pressable>
+            <PressableScale
+              style={styles.viewAllBtn}
+              onPress={openReviewedVenuesList}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="View all"
+            >
+              <Text style={styles.viewAllText}>View all</Text>
+              <ChevronRight size={14} color={colors.browseAccent} strokeWidth={2} />
+            </PressableScale>
           ) : null}
         </View>
         {!topTenEligibility.has_unlocked_top_five ? (
           <View style={styles.top5Locked}>
-            <Text style={styles.top5LockedText}>Review more venues to unlock your Top 5</Text>
-            <Pressable onPress={handleWriteReview}>
-              <Text style={styles.top5LockedCta}>Write a review</Text>
-            </Pressable>
+            <Text style={styles.sectionNote}>Review more venues to unlock your Top 5</Text>
+            <PressableScale style={styles.top5LockedCta} onPress={handleWriteReview} accessibilityRole="button">
+              <Text style={styles.viewAllText}>Write a review</Text>
+            </PressableScale>
           </View>
         ) : topFive.length === 0 ? (
-          <Text style={styles.empty}>No venues yet.</Text>
+          <Text style={styles.sectionNote}>No venues yet.</Text>
         ) : (
           <View style={styles.top5List}>
-            {topFive.map((row) => (
-              <Pressable
+            {topFive.map((row, i) => (
+              <VenueRow
                 key={row.venue_id}
-                style={styles.top5Row}
+                name={row.venue_name}
+                photoUrl={row.primary_photo_url}
+                rating={row.user_score.toFixed(1)}
+                neighborhood={venueNeighborhoodLabel(row)}
+                size="compact"
+                divider={i < topFive.length - 1}
                 onPress={() => handleVenuePress({ venue_id: row.venue_id })}
-              >
-                <View style={styles.top5ThumbWrap}>
-                  {row.primary_photo_url ? (
-                    <Image source={{ uri: row.primary_photo_url }} style={styles.top5Thumb} />
-                  ) : (
-                    <View style={[styles.top5Thumb, styles.top5ThumbPlaceholder]} />
-                  )}
-                </View>
-                <View style={styles.top5Text}>
-                  <Text style={styles.top5VenueName} numberOfLines={1}>
-                    {row.venue_name}
-                  </Text>
-                  {venueNeighborhoodLabel(row) ? (
-                    <Text style={styles.top5Hood}>{venueNeighborhoodLabel(row).toUpperCase()}</Text>
-                  ) : null}
-                </View>
-                <Text style={styles.top5Score}>{row.user_score.toFixed(1)}</Text>
-              </Pressable>
+              />
             ))}
           </View>
         )}
       </View>
 
-      <View style={styles.tabs} onLayout={(e) => setTabsLayoutY(e.nativeEvent.layout.y)}>
-        {TABS.map((tab) => (
-          <Pressable
-            key={tab}
-            style={[styles.tab, activeTab === tab && styles.tabActive]}
-            onPress={() => handleProfileTabChange(tab)}
-          >
-            <Text style={[styles.tabText, activeTab === tab && styles.tabTextActive]}>
-              {tab.toUpperCase()}
-            </Text>
-          </Pressable>
-        ))}
+      <View
+        style={styles.tabBar}
+        onLayout={(e) => setTabsLayoutY(e.nativeEvent.layout.y)}
+        accessibilityRole="tablist"
+      >
+        {TABS.map((tab) => {
+          const active = activeTab === tab
+          return (
+            <PressableScale
+              key={tab}
+              style={[styles.tabBtn, active ? styles.tabBtnActive : styles.tabBtnIdle]}
+              onPress={() => {
+                if (!active) haptics.selection()
+                handleProfileTabChange(tab)
+              }}
+              dimTo={active ? 1 : 0.7}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={tab}
+            >
+              <Text style={[styles.tabBtnText, active ? styles.tabBtnTextActive : styles.tabBtnTextIdle]}>
+                {tab.toUpperCase()}
+              </Text>
+            </PressableScale>
+          )
+        })}
       </View>
 
       <View style={styles.tabContent}>
         {activeTab === 'reviews' && (
           <View style={styles.section}>
             {myReviews.length === 0 ? (
-              <Text style={styles.empty}>No reviews yet.</Text>
+              <EmptyState message="No reviews yet." style={styles.tabEmpty} />
             ) : (
               myReviews.map((r) => {
                 const venue = Array.isArray(r.venue) ? r.venue[0] : r.venue
@@ -458,21 +489,30 @@ export default function ProfileScreen() {
                 return (
                   <View key={r.venue_review_id} style={styles.reviewItem}>
                     <View style={styles.reviewHeaderRow}>
-                      <Pressable style={styles.reviewTitleblock} onPress={() => handleVenuePress(venue)}>
+                      <PressableScale
+                        style={styles.reviewTitleblock}
+                        scaleTo={pressScale.card}
+                        onPress={() => handleVenuePress(venue)}
+                        accessibilityRole="button"
+                      >
                         <Text style={styles.reviewVenueName} numberOfLines={2}>
                           {venueName}
                         </Text>
                         {meta ? <Text style={styles.reviewMetaCaps}>{meta}</Text> : null}
-                      </Pressable>
+                      </PressableScale>
                       {r.rating10 != null && (
-                        <Text style={styles.reviewScoreBadge}>{Number(r.rating10).toFixed(1)}</Text>
+                        <RatingBadge value={Number(r.rating10).toFixed(1)} size="md" style={styles.reviewBadge} />
                       )}
                     </View>
-                    <Pressable onPress={() => openSocialReview(r.venue_review_id)}>
+                    <PressableScale
+                      scaleTo={pressScale.card}
+                      onPress={() => openSocialReview(r.venue_review_id)}
+                      accessibilityRole="button"
+                    >
                       <Text style={styles.reviewBody} numberOfLines={6}>
                         {r.review_text || '—'}
                       </Text>
-                    </Pressable>
+                    </PressableScale>
                     <ProfileReviewEngagementRow
                       likeCount={countFromMap(likeCounts, r.venue_review_id)}
                       commentCount={countFromMap(commentCounts, r.venue_review_id)}
@@ -490,37 +530,41 @@ export default function ProfileScreen() {
         )}
         {activeTab === 'lists' && (
           <View style={styles.section}>
-            <Pressable
-              style={styles.listCreateRow}
+            <PressableScale
+              style={styles.listRow}
+              scaleTo={pressScale.card}
+              dimTo={0.9}
               onPress={() =>
                 navigation.navigate('CreateList', { listBuilderOrigin: LIST_BUILDER_ORIGIN_PROFILE })
               }
+              accessibilityRole="button"
             >
               <View style={styles.listCreateIcon}>
-                <Text style={styles.listCreatePlus}>+</Text>
+                <Plus size={20} color={colors.textOnDark} strokeWidth={1.75} />
               </View>
-              <View style={styles.listCreateTextCol}>
-                <Text style={styles.listCreateTitle}>Create New List</Text>
-                <Text style={styles.listCreateSub}>START ORGANIZING YOUR FAVORITES</Text>
+              <View style={styles.listRowBody}>
+                <Text style={styles.listName}>Create New List</Text>
+                <Text style={styles.listMeta}>START ORGANIZING YOUR FAVORITES</Text>
               </View>
-              <Text style={styles.listChevron}>›</Text>
-            </Pressable>
+              <ChevronRight size={18} color={colors.textMuted} strokeWidth={1.75} />
+            </PressableScale>
             {lists.length === 0 ? (
-              <Text style={styles.empty}>No lists yet.</Text>
+              <EmptyState message="No lists yet." style={styles.tabEmpty} />
             ) : (
               lists.map((list) => {
                 const pv = list.preview_venues?.[0]
                 const thumb = pv?.primary_photo_url
                 const n = list.item_count ?? 0
                 return (
-                  <Pressable key={list.list_id} style={styles.listRow} onPress={() => handleListPress(list)}>
-                    <View style={styles.listThumbWrap}>
-                      {thumb ? (
-                        <Image source={{ uri: thumb }} style={styles.listThumb} />
-                      ) : (
-                        <View style={[styles.listThumb, styles.listThumbPh]} />
-                      )}
-                    </View>
+                  <PressableScale
+                    key={list.list_id}
+                    style={styles.listRow}
+                    scaleTo={pressScale.card}
+                    dimTo={0.9}
+                    onPress={() => handleListPress(list)}
+                    accessibilityRole="button"
+                  >
+                    <FadeImage uri={thumb} style={styles.listThumb} iconSize={18} />
                     <View style={styles.listRowBody}>
                       <Text style={styles.listName} numberOfLines={1}>
                         {list.list_name}
@@ -530,7 +574,8 @@ export default function ProfileScreen() {
                         {list.updated_at ? ` · ${formatRelativeCaps(list.updated_at)}` : ''}
                       </Text>
                     </View>
-                  </Pressable>
+                    <ChevronRight size={18} color={colors.textMuted} strokeWidth={1.75} />
+                  </PressableScale>
                 )
               })
             )}
@@ -539,7 +584,7 @@ export default function ProfileScreen() {
         {activeTab === 'saved' && (
           <View style={styles.section}>
             {favorites.length === 0 ? (
-              <Text style={styles.empty}>No saved venues.</Text>
+              <EmptyState message="No saved venues." style={styles.tabEmpty} />
             ) : (
               favorites.map((f) => (
                 <TrendingVenueRow
@@ -553,6 +598,8 @@ export default function ProfileScreen() {
         )}
       </View>
     </ScrollView>
+    </FadeInView>
+    </View>
     <ProfilePhotoViewerModal
       visible={photoViewerVisible}
       onClose={() => setPhotoViewerVisible(false)}
@@ -567,344 +614,279 @@ export default function ProfileScreen() {
   )
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.lg, paddingBottom: spacing['3xl'] },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+const TAB_GAP = spacing.sm
 
-  profileHeader: {
-    backgroundColor: 'rgba(255,255,255,0.95)',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(228,228,231,0.5)',
-    padding: spacing.lg,
-    marginHorizontal: -spacing.lg,
-    paddingTop: spacing.lg,
-    alignItems: 'stretch',
-  },
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.backgroundCanvas },
+  scroll: { flex: 1 },
+  content: { paddingHorizontal: spacing.xl, paddingBottom: spacing['3xl'] },
+  center: { backgroundColor: colors.backgroundCanvas },
+
+  // Identity, counts, actions: the same block, in the same order, as a friend's profile.
+  profileHeader: {},
   identityTopRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    width: '100%',
-    marginBottom: spacing.md,
+    marginBottom: spacing.base,
   },
-  nameColumn: { width: '100%', marginBottom: spacing.md },
-  gearBtn: { padding: spacing.xs, marginTop: 8 },
-  avatarRow: { flexDirection: 'row', justifyContent: 'flex-start' },
+  gearBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
   avatarWrapper: { position: 'relative' },
-  avatarWrapperPressed: { opacity: 0.9 },
   avatarPlaceholder: {
     width: 96,
     height: 96,
     borderRadius: 48,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.backgroundMuted,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
-    borderWidth: 2,
+    borderWidth: 1,
     borderColor: colors.border,
   },
   avatar: { width: '100%', height: '100%' },
-  avatarText: { fontSize: fontSizes['2xl'], color: colors.textMuted, fontFamily: fontFamilies.fraunces },
+  avatarText: {
+    fontSize: fontSizes['4xl'],
+    lineHeight: 44,
+    color: colors.textSecondary,
+    fontFamily: fontFamilies.frauncesRegular,
+  },
   avatarAddBadge: {
     position: 'absolute',
     right: 0,
     bottom: 0,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.profileAccent,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: colors.browseAccent,
     borderWidth: 2,
-    borderColor: '#FFFFFF',
+    borderColor: colors.backgroundCanvas,
     alignItems: 'center',
     justifyContent: 'center',
   },
   displayName: {
     fontSize: fontSizes['4xl'],
-    fontFamily: fontFamilies.fraunces,
+    lineHeight: 42,
+    letterSpacing: -0.5,
+    fontFamily: fontFamilies.frauncesRegular,
     color: colors.textPrimary,
-    marginBottom: spacing.xs,
-    textAlign: 'left',
   },
   handle: {
-    fontSize: fontSizes.sm,
+    fontSize: fontSizes.base,
+    lineHeight: 22,
     fontFamily: fontFamilies.frauncesItalic,
-    fontStyle: 'italic',
     color: colors.textSecondary,
-    marginBottom: 0,
-    textAlign: 'left',
+    marginTop: 2,
   },
   stats: {
     flexDirection: 'row',
-    borderTopWidth: 2,
-    borderBottomWidth: 2,
-    borderColor: colors.border,
-    paddingVertical: 14,
-    marginBottom: spacing.lg,
+    marginTop: spacing.lg,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderInput,
   },
-  statCell: { flex: 1, alignItems: 'center' },
+  statCell: {
+    flex: 1,
+    minHeight: 68,
+    paddingVertical: spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   statCellDivider: {
-    borderRightWidth: 1,
-    borderRightColor: colors.border,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderRightColor: colors.borderInput,
   },
   statValue: {
     fontSize: fontSizes['2xl'],
-    fontFamily: fontFamilies.fraunces,
+    lineHeight: 30,
+    fontFamily: fontFamilies.frauncesRegular,
     color: colors.textPrimary,
   },
   statLabel: {
-    fontSize: 10,
+    fontSize: fontSizes.micro,
     fontFamily: fontFamilies.interBold,
-    color: colors.textTag,
-    letterSpacing: 1,
-    marginTop: 4,
-    textTransform: 'uppercase',
-  },
-  actionRow: { flexDirection: 'row', gap: spacing.sm, width: '100%' },
-  writeReviewBtn: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.profileAccent,
-    paddingVertical: 12,
-    borderRadius: 0,
-  },
-  writeReviewText: {
-    fontSize: 12,
-    fontFamily: fontFamilies.interBold,
-    color: '#FFFFFF',
-    textTransform: 'uppercase',
+    color: colors.textSecondary,
     letterSpacing: 1.2,
-  },
-  editProfileBtn: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#FFFFFF',
-    borderWidth: 2,
-    borderColor: '#18181B',
-    paddingVertical: 12,
-    borderRadius: 0,
-  },
-  editProfileText: {
-    fontSize: 12,
-    fontFamily: fontFamilies.interBold,
-    color: colors.textPrimary,
-    textTransform: 'uppercase',
-    letterSpacing: 1.2,
-  },
-
-  top5Section: {
-    marginTop: spacing.lg,
-    marginBottom: spacing.lg,
-    backgroundColor: '#FDFBF7',
-    borderRadius: 0,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    paddingVertical: spacing.xl,
-    marginHorizontal: -spacing.lg,
-    paddingHorizontal: spacing.lg,
-  },
-  top5Header: {
-    marginBottom: spacing.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  top5ViewAllText: {
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.interBold,
-    color: colors.browseAccent,
-  },
-  top5ViewAllChev: { fontFamily: fontFamilies.fraunces },
-  top5Title: {
-    fontSize: fontSizes['2xl'],
-    fontFamily: fontFamilies.fraunces,
-    fontWeight: fontWeights.normal,
-    color: colors.textPrimary,
-  },
-  top5Locked: { paddingVertical: spacing.md, alignItems: 'center' },
-  top5LockedText: { fontSize: fontSizes.sm, color: colors.textSecondary, textAlign: 'center', marginBottom: 0 },
-  top5List: {},
-  top5Row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderLight,
-  },
-  top5ThumbWrap: {},
-  top5Thumb: {
-    width: 64,
-    height: 64,
-    borderRadius: 4,
-    borderWidth: 2,
-    borderColor: colors.border,
-  },
-  top5ThumbPlaceholder: { backgroundColor: colors.surface },
-  top5Text: { flex: 1, minWidth: 0 },
-  top5VenueName: {
-    fontSize: fontSizes.lg,
-    fontFamily: fontFamilies.fraunces,
-    fontWeight: fontWeights.normal,
-    color: colors.textPrimary,
-  },
-  top5Hood: {
-    fontSize: 10,
-    fontWeight: fontWeights.bold,
-    fontFamily: fontFamilies.interBold,
-    letterSpacing: 0.6,
-    color: colors.textTag,
     marginTop: 2,
     textTransform: 'uppercase',
   },
-  top5Score: {
-    minWidth: 40,
-    textAlign: 'center',
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: 2,
-    overflow: 'hidden',
-    fontSize: 11,
-    fontFamily: fontFamilies.fraunces,
-    fontWeight: fontWeights.bold,
-    color: '#FFFFFF',
-    backgroundColor: colors.profileAccent,
-    borderWidth: 1,
-    borderColor: colors.browseAccentBorder,
-  },
-
-  tabs: {
-    flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderBottomWidth: 1,
-    borderBottomColor: '#18181B',
-    marginHorizontal: -spacing.lg,
-    marginBottom: spacing.lg,
-  },
-  tab: {
+  actionRow: { flexDirection: 'row', gap: TAB_GAP, marginTop: spacing.lg },
+  primaryBtn: {
     flex: 1,
-    paddingVertical: spacing.base,
+    minHeight: 44,
     alignItems: 'center',
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
+    justifyContent: 'center',
+    backgroundColor: colors.browseAccent,
+    borderWidth: 1,
+    borderColor: colors.browseAccent,
   },
-  tabActive: { borderBottomColor: '#18181B' },
-  tabText: {
-    fontSize: 10,
+  primaryBtnText: {
+    fontSize: fontSizes.meta,
     fontFamily: fontFamilies.interBold,
-    fontWeight: fontWeights.bold,
-    letterSpacing: 1,
-    color: colors.textMuted,
+    color: colors.textOnDark,
+    textTransform: 'uppercase',
+    letterSpacing: 1.2,
   },
-  tabTextActive: { color: colors.textPrimary },
+  secondaryBtn: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.backgroundElevated,
+    borderWidth: 1,
+    borderColor: colors.textPrimary,
+  },
+  secondaryBtnText: {
+    fontSize: fontSizes.meta,
+    fontFamily: fontFamilies.interBold,
+    color: colors.textPrimary,
+    textTransform: 'uppercase',
+    letterSpacing: 1.2,
+  },
 
-  tabContent: { marginBottom: spacing.xl },
+  top5Section: { marginTop: spacing.xl },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 44,
+  },
+  sectionTitle: {
+    fontSize: fontSizes['2xl'],
+    lineHeight: 30,
+    letterSpacing: -0.2,
+    fontFamily: fontFamilies.frauncesRegular,
+    color: colors.textPrimary,
+  },
+  viewAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    minHeight: 44,
+    paddingLeft: spacing.md,
+  },
+  viewAllText: {
+    fontSize: fontSizes.meta,
+    fontFamily: fontFamilies.interBold,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    color: colors.browseAccent,
+  },
+  sectionNote: {
+    fontSize: fontSizes.sm,
+    lineHeight: 21,
+    fontFamily: fontFamilies.inter,
+    color: colors.textSecondary,
+  },
+  top5Locked: { alignItems: 'flex-start' },
+  top5LockedCta: { minHeight: 44, justifyContent: 'center' },
+  top5List: {},
+
+  // The same square tabs as Browse.
+  tabBar: {
+    flexDirection: 'row',
+    gap: TAB_GAP,
+    marginTop: spacing.xl,
+  },
+  tabBtn: {
+    flex: 1,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+  },
+  tabBtnActive: {
+    backgroundColor: colors.backgroundDark,
+    borderColor: colors.backgroundDark,
+  },
+  tabBtnIdle: {
+    backgroundColor: colors.backgroundElevated,
+    borderColor: colors.borderInput,
+  },
+  tabBtnText: {
+    fontSize: fontSizes.meta,
+    fontFamily: fontFamilies.interBold,
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
+  },
+  tabBtnTextActive: { color: colors.textOnTabActive },
+  tabBtnTextIdle: { color: colors.textSecondary },
+
+  tabContent: { marginTop: spacing.sm },
   section: {},
-  empty: { fontSize: fontSizes.sm, fontFamily: fontFamilies.inter, color: colors.textMuted, marginBottom: spacing.lg },
+  // In a scrolling page the empty note takes its own height rather than filling the screen.
+  tabEmpty: { flex: 0 },
   reviewItem: {
-    paddingVertical: spacing.base,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderLight,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
   reviewHeaderRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: 12,
-  },
-  reviewTitleblock: {
-    flex: 1,
-    paddingRight: spacing.sm,
-    flexDirection: 'column',
-    gap: 6,
-  },
-  reviewVenueName: {
-    fontFamily: fontFamilies.fraunces,
-    fontSize: 20,
-    fontWeight: fontWeights.normal,
-    color: colors.textPrimary,
-  },
-  reviewScoreBadge: {
-    fontSize: 11,
-    fontFamily: fontFamilies.fraunces,
-    fontWeight: fontWeights.bold,
-    color: '#FFFFFF',
-    backgroundColor: colors.profileAccent,
-    borderWidth: 1,
-    borderColor: colors.browseAccentBorder,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 2,
-    overflow: 'hidden',
-  },
-  reviewMetaCaps: {
-    fontSize: 10,
-    fontWeight: fontWeights.bold,
-    fontFamily: fontFamilies.interBold,
-    letterSpacing: 0.6,
-    color: colors.textTag,
-    marginTop: 0,
-  },
-  reviewBody: {
-    fontSize: fontSizes.sm,
-    fontFamily: 'Georgia',
-    color: '#3F3F47',
-    lineHeight: 22,
-  },
-  listCreateRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.md,
+    gap: spacing.md,
     marginBottom: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderLight,
   },
-  listCreateIcon: {
-    width: 48,
-    height: 48,
-    backgroundColor: colors.textPrimary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  listCreatePlus: { fontSize: 22, color: '#fff', fontWeight: fontWeights.normal, lineHeight: 26 },
-  listCreateTextCol: { flex: 1, minWidth: 0 },
-  listCreateTitle: {
-    fontSize: fontSizes.base,
-    fontFamily: fontFamilies.frauncesSemiBold,
+  reviewTitleblock: { flex: 1, minWidth: 0 },
+  reviewVenueName: {
+    fontFamily: fontFamilies.frauncesRegular,
+    fontSize: fontSizes.xl,
+    lineHeight: 25,
+    letterSpacing: -0.2,
     color: colors.textPrimary,
   },
-  listCreateSub: {
-    fontSize: 10,
-    fontWeight: fontWeights.bold,
-    fontFamily: fontFamilies.interBold,
-    letterSpacing: 0.6,
-    color: colors.textTag,
-    marginTop: 4,
+  reviewBadge: { marginTop: 1 },
+  reviewMetaCaps: {
+    fontSize: 10.5,
+    lineHeight: 14,
+    fontFamily: fontFamilies.interMedium,
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
+    color: colors.textSecondary,
+    marginTop: 5,
   },
-  listChevron: { fontSize: 22, color: '#d4d4d8', fontWeight: fontWeights.normal },
+  // A review reads in Fraunces wherever it appears (the Social feed sets the pattern).
+  reviewBody: {
+    fontSize: 16,
+    lineHeight: 25,
+    fontFamily: fontFamilies.frauncesRegular,
+    color: colors.textPrimary,
+  },
   listRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderLight,
+    gap: spacing.md,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
-  listThumbWrap: { width: 48, height: 48, borderRadius: 6, overflow: 'hidden' },
-  listThumb: { width: '100%', height: '100%' },
-  listThumbPh: { backgroundColor: colors.surface },
+  listCreateIcon: {
+    width: 56,
+    height: 56,
+    backgroundColor: colors.backgroundDark,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  listThumb: { width: 56, height: 56 },
   listRowBody: { flex: 1, minWidth: 0 },
-  listName: { fontSize: fontSizes.base, fontFamily: fontFamilies.interMedium, color: colors.textPrimary },
+  listName: {
+    fontSize: fontSizes.lg,
+    lineHeight: 23,
+    fontFamily: fontFamilies.frauncesRegular,
+    color: colors.textPrimary,
+  },
   listMeta: {
-    fontSize: 10,
-    fontWeight: fontWeights.bold,
-    fontFamily: fontFamilies.interBold,
-    letterSpacing: 0.5,
-    color: colors.textTag,
-    marginTop: 2,
+    fontSize: 10.5,
+    lineHeight: 14,
+    fontFamily: fontFamilies.interMedium,
+    letterSpacing: 1.1,
     textTransform: 'uppercase',
+    color: colors.textSecondary,
+    marginTop: 4,
   },
 })

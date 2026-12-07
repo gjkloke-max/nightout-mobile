@@ -77,7 +77,7 @@ export default function AppNavigator() {
   if (loading || (user && profileLoading && !hasRenderedOnce.current)) {
     return (
       <View style={styles.loading}>
-        <ActivityIndicator size="large" color={colors.accent} />
+        <ActivityIndicator size="small" color={colors.browseAccent} />
       </View>
     )
   }

@@ -4,19 +4,16 @@ import {
   Text,
   StyleSheet,
   TextInput,
-  TouchableOpacity,
   Pressable,
   FlatList,
-  ActivityIndicator,
   Keyboard,
-  Image,
   RefreshControl,
 } from 'react-native'
 import * as Location from 'expo-location'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Search, List, Map as MapIcon } from 'lucide-react-native'
-import { colors, fontSizes, fontWeights, spacing, borderRadius, iconSizes, fontFamilies } from '../theme'
+import { Search, List, Lock, Map as MapIcon } from 'lucide-react-native'
+import { colors, fontSizes, fontWeights, spacing, fontFamilies } from '../theme'
 import { bm25Search } from '../lib/searchApi'
 import { fetchVenuesByIds, searchVenuesByName } from '../lib/venueService'
 import { getTrendingVenues, getNewVenues } from '../services/trendingVenues'
@@ -30,6 +27,13 @@ import TrendingBadge from '../components/TrendingBadge'
 import { deriveBrowseTagPair } from '../utils/browseVenueTags'
 import { isVenueInTrendingPool } from '../utils/venueTrending'
 import { venueMicroNeighborhoodName, venueNeighborhoodLabel } from '../utils/venueNeighborhood'
+import VenueRow from '../components/ui/VenueRow'
+import PressableScale from '../components/ui/PressableScale'
+import FadeImage from '../components/ui/FadeImage'
+import FadeInView from '../components/ui/FadeInView'
+import { VenueListSkeleton, SkeletonBlock } from '../components/ui/Skeleton'
+import { EmptyState, ErrorNotice } from '../components/ui/StateViews'
+import { haptics } from '../utils/haptics'
 
 const CITY_TITLE = 'Chicago'
 
@@ -482,98 +486,38 @@ export default function BrowseScreen() {
     setActiveTrendingList('hot')
   }
 
-  const renderVenueCard = (venue) => {
-    const { primary: tagPrimary, secondary: tagSecondary } = deriveBrowseTagPair(venue)
-    return (
-      <TouchableOpacity
-        style={styles.cardRow}
-        onPress={() => handleVenuePress(venue)}
-        activeOpacity={0.85}
-      >
-        <View style={styles.cardImageWrap}>
-          {venue.primary_photo_url ? (
-            <Image source={{ uri: venue.primary_photo_url }} style={styles.cardImage} />
-          ) : (
-            <View style={[styles.cardImage, styles.cardImagePh]} />
-          )}
-        </View>
-        <View style={styles.cardBody}>
-          <View style={styles.cardTitleRow}>
-            <Text style={styles.cardName} numberOfLines={2} ellipsizeMode="tail">
-              {venue.name || 'Unknown'}
-            </Text>
-            <View style={styles.ratingBadge}>
-              <Text style={styles.ratingBadgeText}>{formatRating10(venue)}</Text>
-            </View>
-          </View>
-          {venueNeighborhoodLabel(venue) ? (
-            <Text style={styles.cardHood} numberOfLines={1} ellipsizeMode="tail">
-              {venueNeighborhoodLabel(venue).toUpperCase()}
-            </Text>
-          ) : null}
-          <View style={styles.cardTagsRow}>
-            <Text style={styles.cardTag} numberOfLines={1}>
-              {tagPrimary.toUpperCase()}
-            </Text>
-            <Text style={styles.cardTag} numberOfLines={1}>
-              {tagSecondary.toUpperCase()}
-            </Text>
-          </View>
-        </View>
-      </TouchableOpacity>
-    )
+  const venueTags = (venue) => {
+    const { primary, secondary } = deriveBrowseTagPair(venue)
+    return [primary, secondary]
   }
+
+  const renderVenueCard = (venue, options = {}) => (
+    <VenueRow
+      name={venue.name}
+      photoUrl={venue.primary_photo_url}
+      rating={formatRating10(venue)}
+      neighborhood={venueNeighborhoodLabel(venue)}
+      tags={venueTags(venue)}
+      size={options.size || 'feature'}
+      divider={options.divider !== false}
+      onPress={() => handleVenuePress(venue)}
+    />
+  )
 
   const renderTrendingItem = ({ item }) => renderVenueCard(item.venue)
 
-  const renderSearchCompactRow = (venue) => {
-    const { primary: tagPrimary, secondary: tagSecondary } = deriveBrowseTagPair(venue)
-    return (
-      <TouchableOpacity
-        style={styles.searchCompactRow}
-        onPress={() => handleVenuePress(venue)}
-        activeOpacity={0.85}
-      >
-        <View style={styles.searchCompactImgWrap}>
-          {venue.primary_photo_url ? (
-            <Image source={{ uri: venue.primary_photo_url }} style={styles.searchCompactImg} />
-          ) : (
-            <View style={[styles.searchCompactImg, styles.searchCompactImgPh]} />
-          )}
-        </View>
-        <View style={styles.searchCompactMid}>
-          <View style={styles.searchCompactNameRow}>
-            <Text style={styles.searchCompactName} numberOfLines={2} ellipsizeMode="tail">
-              {venue.name || 'Unknown'}
-            </Text>
-            {isVenueInTrendingPool(venue) ? <TrendingBadge /> : null}
-          </View>
-          {venueNeighborhoodLabel(venue) ? (
-            <Text style={styles.searchCompactHood} numberOfLines={1} ellipsizeMode="tail">
-              {venueNeighborhoodLabel(venue).toUpperCase()}
-            </Text>
-          ) : null}
-          <View style={styles.searchCompactTags}>
-            <Text style={styles.cardTag} numberOfLines={1}>
-              {tagPrimary.toUpperCase()}
-            </Text>
-            <Text style={styles.cardTag} numberOfLines={1}>
-              {tagSecondary.toUpperCase()}
-            </Text>
-          </View>
-        </View>
-        <View style={styles.searchCompactBadgeCol}>
-          <View style={[styles.ratingBadge, styles.searchCompactBadge]}>
-            <Text style={styles.ratingBadgeText} numberOfLines={1}>
-              {formatRating10(venue)}
-            </Text>
-          </View>
-        </View>
-      </TouchableOpacity>
-    )
-  }
-
-  const renderSearchVenue = ({ item }) => <View style={styles.cardRowOuter}>{renderSearchCompactRow(item)}</View>
+  const renderSearchVenue = ({ item: venue }) => (
+    <VenueRow
+      name={venue.name}
+      photoUrl={venue.primary_photo_url}
+      rating={formatRating10(venue)}
+      neighborhood={venueNeighborhoodLabel(venue)}
+      tags={venueTags(venue)}
+      size="compact"
+      nameAccessory={isVenueInTrendingPool(venue) ? <TrendingBadge size={13} /> : null}
+      onPress={() => handleVenuePress(venue)}
+    />
+  )
 
   const venuesWithMapCoords = useMemo(
     () => venues.filter((v) => pickCoord(v.latitude) != null && pickCoord(v.longitude) != null),
@@ -595,7 +539,6 @@ export default function BrowseScreen() {
   const activeTrendingLoading = activeTrendingList === 'hot' ? trendingLoading : newVenueLoading
   const activeTrendingError = activeTrendingList === 'hot' ? trendingError : newVenueError
   const activeTrendingRefreshing = activeTrendingList === 'hot' ? trendingRefreshing : newVenueRefreshing
-  const trendingSectionTitle = activeTrendingList === 'hot' ? 'Hot Right Now' : 'New Right Now'
 
   const browseVenuesWithCoords = useMemo(
     () => browseVenues.filter((v) => pickCoord(v.latitude) != null && pickCoord(v.longitude) != null),
@@ -720,9 +663,15 @@ export default function BrowseScreen() {
                     autoCorrect={false}
                   />
                 </View>
-                <TouchableOpacity onPress={exitSearchMode} style={styles.cancelBtn} hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}>
+                <PressableScale
+                  onPress={exitSearchMode}
+                  style={styles.cancelBtn}
+                  hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel search"
+                >
                   <Text style={styles.cancelText}>Cancel</Text>
-                </TouchableOpacity>
+                </PressableScale>
               </View>
             ) : (
               <Pressable
@@ -745,24 +694,18 @@ export default function BrowseScreen() {
 
       {searchFocused ? (
         <View style={styles.searchBody}>
-          {error ? (
-            <View style={styles.errorBox}>
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          ) : null}
+          <ErrorNotice message={error} style={styles.errorBox} />
 
           {loading ? (
-            <View style={styles.loadingBox}>
-              <ActivityIndicator size="large" color={colors.browseAccent} />
-              <Text style={styles.loadingText}>Searching...</Text>
+            <View style={styles.searchLoading}>
+              <SkeletonBlock style={styles.searchLoadingCount} />
+              <VenueListSkeleton count={6} imageWidth={68} imageHeight={76} />
             </View>
           ) : showSearchResults ? (
             venues.length === 0 ? (
-              <View style={styles.emptyBox}>
-                <Text style={styles.emptyText}>No venues found. Try different keywords.</Text>
-              </View>
+              <EmptyState icon={Search} title="No venues found" message="Try different keywords." />
             ) : (
-              <View style={styles.searchResultsWrap}>
+              <FadeInView style={styles.searchResultsWrap}>
                 <Text style={styles.resultsCountText} accessibilityRole="header">
                   {venues.length} {venues.length === 1 ? 'Result' : 'Results'}
                 </Text>
@@ -791,7 +734,8 @@ export default function BrowseScreen() {
                       />
                     </View>
                   )}
-                  <Pressable
+                  <PressableScale
+                    haptic="tap"
                     style={[styles.browseFab, { bottom: fabBottom }]}
                     onPress={() => setSearchResultsTab((t) => (t === 'list' ? 'map' : 'list'))}
                     accessibilityRole="button"
@@ -808,9 +752,9 @@ export default function BrowseScreen() {
                         <Text style={styles.browseFabLabel}>List</Text>
                       </>
                     )}
-                  </Pressable>
+                  </PressableScale>
                 </View>
-              </View>
+              </FadeInView>
             )
           ) : (
             <View style={styles.searchHintBox}>
@@ -825,50 +769,51 @@ export default function BrowseScreen() {
               const active = mainTab === t.id
               const locked = t.id === 'forYou' && forYouLocked
               return (
-                <TouchableOpacity
+                <PressableScale
                   key={t.id}
                   style={[
                     styles.tabBtn,
                     active ? styles.tabBtnActive : styles.tabBtnIdle,
-                    locked ? styles.tabBtnLocked : null,
                   ]}
-                  onPress={() => onTabPress(t.id)}
-                  activeOpacity={0.85}
+                  onPress={() => {
+                    if (!active) haptics.selection()
+                    onTabPress(t.id)
+                  }}
+                  dimTo={active ? 1 : 0.7}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={locked ? `${t.label}, locked` : t.label}
                 >
                   <Text
                     style={[
                       styles.tabBtnText,
                       active ? styles.tabBtnTextActive : styles.tabBtnTextIdle,
-                      locked ? styles.tabBtnTextLocked : null,
+                      locked && !active ? styles.tabBtnTextLocked : null,
                     ]}
                   >
                     {t.label}
                   </Text>
-                </TouchableOpacity>
+                </PressableScale>
               )
             })}
           </View>
 
           <View style={styles.browseMain}>
-          {error ? (
-            <View style={styles.errorBox}>
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          ) : null}
+          <ErrorNotice message={error} style={styles.errorBox} />
 
           {mainTab === 'trending' && (
             <View style={styles.browseTabBody}>
               <View style={styles.trendingToggle}>
-                <TouchableOpacity
-                  style={[
-                    styles.trendingToggleBtn,
-                    activeTrendingList === 'hot' ? styles.trendingToggleBtnActive : styles.trendingToggleBtnIdle,
-                  ]}
+                <PressableScale
+                  style={styles.trendingToggleBtn}
                   onPress={() => {
+                    if (activeTrendingList !== 'hot') haptics.selection()
                     setActiveTrendingList('hot')
                     setSelectedBrowseVenue(null)
                   }}
-                  activeOpacity={0.85}
+                  dimTo={0.6}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: activeTrendingList === 'hot' }}
                 >
                   <Text
                     style={[
@@ -878,17 +823,18 @@ export default function BrowseScreen() {
                   >
                     What&apos;s Hot
                   </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    styles.trendingToggleBtn,
-                    activeTrendingList === 'new' ? styles.trendingToggleBtnActive : styles.trendingToggleBtnIdle,
-                  ]}
+                  {activeTrendingList === 'hot' ? <View style={styles.trendingToggleRule} /> : null}
+                </PressableScale>
+                <PressableScale
+                  style={styles.trendingToggleBtn}
                   onPress={() => {
+                    if (activeTrendingList !== 'new') haptics.selection()
                     setActiveTrendingList('new')
                     setSelectedBrowseVenue(null)
                   }}
-                  activeOpacity={0.85}
+                  dimTo={0.6}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: activeTrendingList === 'new' }}
                 >
                   <Text
                     style={[
@@ -898,47 +844,40 @@ export default function BrowseScreen() {
                   >
                     What&apos;s New
                   </Text>
-                </TouchableOpacity>
+                  {activeTrendingList === 'new' ? <View style={styles.trendingToggleRule} /> : null}
+                </PressableScale>
+                <View style={styles.trendingToggleLine} />
               </View>
 
-              {activeTrendingError ? (
-                <View style={styles.errorBox}>
-                  <Text style={styles.errorText}>{activeTrendingError}</Text>
-                </View>
-              ) : null}
+              <ErrorNotice message={activeTrendingError} style={styles.errorBox} />
 
               {browseViewMode === 'list' ? (
                 <>
-                  <View style={styles.sectionRow}>
-                    <Text style={styles.sectionTitle}>{trendingSectionTitle}</Text>
-                    <View style={styles.sectionLine} />
-                  </View>
                   <FlatList
+                    key={activeTrendingList}
                     style={styles.flexList}
                     data={activeTrendingItems}
                     keyExtractor={(item) => String(item.venue.venue_id)}
                     renderItem={renderTrendingItem}
                     ListEmptyComponent={
                       activeTrendingLoading ? (
-                        <View style={styles.loadingBox}>
-                          <ActivityIndicator size="large" color={colors.browseAccent} />
-                          <Text style={styles.loadingText}>Loading...</Text>
-                        </View>
+                        <VenueListSkeleton count={5} />
                       ) : (
-                        <View style={styles.emptyBox}>
-                          <Text style={styles.emptyText}>
-                            {activeTrendingList === 'hot'
+                        <EmptyState
+                          title={activeTrendingList === 'hot' ? 'Nothing trending yet' : 'Nothing new yet'}
+                          message={
+                            activeTrendingList === 'hot'
                               ? 'No trending data yet. Run the scraper to populate mentions.'
-                              : 'No new spots added recently.'}
-                          </Text>
-                        </View>
+                              : 'No new spots added recently.'
+                          }
+                        />
                       )
                     }
                     ListFooterComponent={<View style={styles.listFooterPad} />}
                     contentContainerStyle={[
                       styles.trendingListContent,
                       styles.browseListFabPad,
-                      activeTrendingItems.length === 0 ? styles.trendingListEmpty : null,
+                      activeTrendingItems.length === 0 && !activeTrendingLoading ? styles.trendingListEmpty : null,
                     ]}
                     showsVerticalScrollIndicator={false}
                     refreshControl={
@@ -963,13 +902,19 @@ export default function BrowseScreen() {
                     mapViewKey={browseMapKey}
                   />
                   {selectedBrowseVenue ? (
-                    <View style={[styles.browseMapPreview, { bottom: browsePreviewBottom }]} pointerEvents="box-none">
-                      {renderVenueCard(selectedBrowseVenue)}
-                    </View>
+                    <FadeInView
+                      key={String(selectedBrowseVenue.venue_id)}
+                      rise={10}
+                      style={[styles.browseMapPreview, { bottom: browsePreviewBottom }]}
+                      pointerEvents="box-none"
+                    >
+                      {renderVenueCard(selectedBrowseVenue, { size: 'compact', divider: false })}
+                    </FadeInView>
                   ) : null}
                 </View>
               )}
-              <Pressable
+              <PressableScale
+                haptic="tap"
                 style={[styles.browseFab, { bottom: fabBottom }]}
                 onPress={() => {
                   if (browseViewMode === 'map') {
@@ -993,12 +938,15 @@ export default function BrowseScreen() {
                     <Text style={styles.browseFabLabel}>List</Text>
                   </>
                 )}
-              </Pressable>
+              </PressableScale>
             </View>
           )}
 
           {mainTab === 'forYou' && forYouLocked ? (
-            <View style={styles.lockedBox}>
+            <FadeInView style={styles.lockedBox}>
+              <View style={styles.lockedIcon}>
+                <Lock size={20} color={colors.textSecondary} strokeWidth={1.5} />
+              </View>
               <Text style={styles.lockedTitle}>For You is locked</Text>
               <Text style={styles.lockedText}>
                 {user?.id
@@ -1006,8 +954,10 @@ export default function BrowseScreen() {
                   : 'Sign in and select your preferences to unlock personalized recommendations.'}
               </Text>
               {user?.id ? (
-                <TouchableOpacity
+                <PressableScale
+                  haptic="tap"
                   style={styles.lockedCta}
+                  accessibilityRole="button"
                   onPress={() => {
                     // initial: false ensures the Profile tab's own stack is built starting from its
                     // real default screen (ProfileMain) when it hasn't been visited yet, with
@@ -1016,38 +966,24 @@ export default function BrowseScreen() {
                     // @react-navigation/core), leaving no back-history and no way to switch tabs.
                     navigation.navigate('Profile', { screen: 'EditPreferences', initial: false })
                   }}
-                  activeOpacity={0.85}
                 >
                   <Text style={styles.lockedCtaText}>Set preferences</Text>
-                </TouchableOpacity>
+                </PressableScale>
               ) : null}
-            </View>
+            </FadeInView>
           ) : null}
 
           {mainTab === 'forYou' && !forYouLocked ? (
             <>
-              {forYouError ? (
-                <View style={styles.errorBox}>
-                  <Text style={styles.errorText}>{forYouError}</Text>
-                </View>
-              ) : null}
+              <ErrorNotice message={forYouError} style={styles.errorBox} />
               {forYouLoading && forYouItems.length === 0 ? (
-                <View style={styles.loadingBox}>
-                  <ActivityIndicator size="large" color={colors.browseAccent} />
-                  <Text style={styles.loadingText}>Loading...</Text>
-                </View>
+                <VenueListSkeleton count={5} style={styles.skeletonPad} />
               ) : !forYouLoading && forYouItems.length === 0 ? (
-                <View style={styles.emptyBox}>
-                  <Text style={styles.emptyText}>No venues to show yet.</Text>
-                </View>
+                <EmptyState title="Nothing here yet" message="No venues to show yet." />
               ) : (
                 <View style={styles.browseTabBody}>
                   {browseViewMode === 'list' ? (
                     <>
-                      <View style={styles.sectionRow}>
-                        <Text style={styles.sectionTitle}>For You</Text>
-                        <View style={styles.sectionLine} />
-                      </View>
                       <FlatList
                         style={styles.flexList}
                         data={forYouItems}
@@ -1078,13 +1014,19 @@ export default function BrowseScreen() {
                         mapViewKey={browseMapKey}
                       />
                       {selectedBrowseVenue ? (
-                        <View style={[styles.browseMapPreview, { bottom: browsePreviewBottom }]} pointerEvents="box-none">
-                          {renderVenueCard(selectedBrowseVenue)}
-                        </View>
+                        <FadeInView
+                          key={String(selectedBrowseVenue.venue_id)}
+                          rise={10}
+                          style={[styles.browseMapPreview, { bottom: browsePreviewBottom }]}
+                          pointerEvents="box-none"
+                        >
+                          {renderVenueCard(selectedBrowseVenue, { size: 'compact', divider: false })}
+                        </FadeInView>
                       ) : null}
                     </View>
                   )}
-                  <Pressable
+                  <PressableScale
+                    haptic="tap"
                     style={[styles.browseFab, { bottom: fabBottom }]}
                     onPress={() => {
                       if (browseViewMode === 'map') {
@@ -1108,7 +1050,7 @@ export default function BrowseScreen() {
                         <Text style={styles.browseFabLabel}>List</Text>
                       </>
                     )}
-                  </Pressable>
+                  </PressableScale>
                 </View>
               )}
             </>
@@ -1116,20 +1058,16 @@ export default function BrowseScreen() {
 
           {mainTab === 'popularLists' && (
             <View style={styles.browseMain}>
-              {topListsError ? (
-                <View style={styles.errorBox}>
-                  <Text style={styles.errorText}>{topListsError}</Text>
-                </View>
-              ) : null}
+              <ErrorNotice message={topListsError} style={styles.errorBox} />
               {topListsLoading && topListsSections.length === 0 ? (
-                <View style={styles.loadingBox}>
-                  <ActivityIndicator size="large" color={colors.browseAccent} />
-                  <Text style={styles.loadingText}>Loading...</Text>
+                <View style={styles.skeletonPad}>
+                  <SkeletonBlock style={styles.topListSkeletonHero} />
+                  <SkeletonBlock style={styles.topListSkeletonTitle} />
+                  <SkeletonBlock style={styles.topListSkeletonHero} />
+                  <SkeletonBlock style={styles.topListSkeletonTitle} />
                 </View>
               ) : !topListsLoading && topListsSections.length === 0 ? (
-                <View style={styles.emptyBox}>
-                  <Text style={styles.emptyText}>No curated lists yet. Check back soon.</Text>
-                </View>
+                <EmptyState title="No curated lists yet" message="Check back soon." />
               ) : (
                 <FlatList
                   style={styles.flexList}
@@ -1138,30 +1076,33 @@ export default function BrowseScreen() {
                   renderItem={({ item: section }) => {
                     const thumb = section.preview_venues?.[0]?.primary_photo_url
                     return (
-                      <Pressable style={styles.topListCard} onPress={() => handleTopListPress(section)}>
-                        <View style={styles.topListHeroWrap}>
-                          {thumb ? (
-                            <Image source={{ uri: thumb }} style={styles.topListHero} />
-                          ) : (
-                            <View style={[styles.topListHero, styles.topListHeroPh]} />
-                          )}
+                      <PressableScale
+                        scaleTo={0.985}
+                        dimTo={0.92}
+                        style={styles.topListCard}
+                        onPress={() => handleTopListPress(section)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${section.title}, ${section.item_count} places, by Brio`}
+                      >
+                        <FadeImage uri={thumb} style={styles.topListHeroWrap} iconSize={28} />
+                        <View style={styles.topListCardBody}>
+                          <View style={styles.topListTitleCol}>
+                            <Text style={styles.topListTitle} numberOfLines={2}>
+                              {section.title}
+                            </Text>
+                            <Text style={styles.topListByline}>by Brio</Text>
+                          </View>
                           <View style={styles.topListBadge}>
-                            <List size={12} color={colors.textPrimary} strokeWidth={2.25} />
+                            <List size={12} color={colors.textSecondary} strokeWidth={2} />
                             <Text style={styles.topListBadgeText}>{section.item_count}</Text>
                           </View>
                         </View>
-                        <View style={styles.topListCardBody}>
-                          <Text style={styles.topListTitle} numberOfLines={1}>
-                            {section.title}
-                          </Text>
-                          <Text style={styles.topListByline}>by Brio</Text>
-                        </View>
-                      </Pressable>
+                      </PressableScale>
                     )
                   }}
                   ItemSeparatorComponent={() => <View style={styles.topListCardGap} />}
                   ListFooterComponent={<View style={styles.listFooterPad} />}
-                  contentContainerStyle={[styles.trendingListContent, styles.browseListFabPad]}
+                  contentContainerStyle={[styles.trendingListContent, styles.topListsContent, styles.browseListFabPad]}
                   showsVerticalScrollIndicator={false}
                 />
               )}
@@ -1181,17 +1122,20 @@ const styles = StyleSheet.create({
   browseMain: { flex: 1, minHeight: 0 },
   browseTabBody: { flex: 1, minHeight: 0, position: 'relative' },
   browseMapStack: { flex: 1, minHeight: 0 },
+  // The venue picked on the map: the same row as the lists, on a plain panel.
   browseMapPreview: {
     position: 'absolute',
-    left: spacing.xl,
-    right: spacing.xl,
-    backgroundColor: colors.backgroundCanvas,
-    borderRadius: borderRadius.md,
+    left: spacing.base,
+    right: spacing.base,
+    paddingHorizontal: spacing.md,
+    backgroundColor: colors.backgroundElevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderInput,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-    elevation: 6,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 5,
   },
   /** Figma April — pill FAB: dark bg, white label + icon */
   browseFab: {
@@ -1200,15 +1144,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 16,
-    height: 36,
+    paddingHorizontal: 18,
+    height: 40,
     borderRadius: 999,
-    backgroundColor: '#18181b',
+    backgroundColor: colors.backgroundDark,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.25,
-    shadowRadius: 25,
-    elevation: 8,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    elevation: 6,
   },
   browseFabLabel: {
     fontSize: 12,
@@ -1220,12 +1164,12 @@ const styles = StyleSheet.create({
   },
   searchResultsInner: { flex: 1, position: 'relative', minHeight: 0 },
   searchMapShell: { flex: 1, minHeight: 320 },
-  searchListContentFabPad: { paddingBottom: 72 },
-  browseListFabPad: { paddingBottom: 72 },
+  searchListContentFabPad: { paddingBottom: 76 },
+  browseListFabPad: { paddingBottom: 76 },
   headerBlock: {
     paddingHorizontal: spacing.xl,
-    paddingBottom: spacing.xl,
-    gap: spacing.xl,
+    paddingBottom: spacing.lg,
+    gap: spacing.lg,
   },
   cityTitle: {
     fontSize: fontSizes['4xl'],
@@ -1233,7 +1177,7 @@ const styles = StyleSheet.create({
     fontWeight: fontWeights.normal,
     color: colors.textPrimary,
     letterSpacing: -0.5,
-    lineHeight: fontSizes['4xl'],
+    lineHeight: 42,
   },
   headerTopRow: {
     flexDirection: 'row',
@@ -1257,15 +1201,16 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    borderBottomWidth: 1.33,
-    borderBottomColor: colors.borderSearchFocused,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.textPrimary,
     paddingBottom: 12,
-    minHeight: 45.33,
+    minHeight: 46,
     paddingRight: spacing.base,
   },
   cancelBtn: {
     justifyContent: 'center',
-    paddingLeft: spacing.sm,
+    paddingLeft: spacing.md,
+    minHeight: 44,
     marginBottom: 2,
   },
   cancelText: {
@@ -1278,51 +1223,46 @@ const styles = StyleSheet.create({
   searchIdlePressable: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderBottomWidth: 1.33,
+    borderBottomWidth: 1,
     borderBottomColor: colors.borderInput,
     paddingBottom: 12,
-    minHeight: 45.33,
+    minHeight: 46,
   },
   searchIdlePressed: {
-    opacity: 0.7,
+    opacity: 0.6,
   },
   searchIdlePlaceholder: {
     flex: 1,
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.interMedium,
-    fontWeight: fontWeights.medium,
+    fontSize: fontSizes.base,
+    fontFamily: fontFamilies.inter,
     color: colors.textTag,
   },
   searchIconSlot: {
     width: 18,
-    marginRight: 14,
+    marginRight: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   searchField: {
     flex: 1,
     paddingVertical: 0,
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.interMedium,
-    fontWeight: fontWeights.medium,
+    fontSize: fontSizes.base,
+    fontFamily: fontFamilies.inter,
     color: colors.textPrimary,
   },
   tabBar: {
     flexDirection: 'row',
     gap: TAB_GAP,
     paddingHorizontal: spacing.xl,
-    marginBottom: spacing.md,
     paddingBottom: spacing.md,
-    borderBottomWidth: 1.33,
-    borderBottomColor: colors.border,
   },
   tabBtn: {
     flex: 1,
-    height: 43.17,
+    height: 44,
     borderRadius: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.33,
+    borderWidth: 1,
   },
   tabBtnActive: {
     backgroundColor: colors.backgroundDark,
@@ -1345,135 +1285,102 @@ const styles = StyleSheet.create({
   tabBtnTextIdle: {
     color: colors.textSecondary,
   },
-  tabBtnLocked: {
-    opacity: 0.45,
-  },
   tabBtnTextLocked: {
     color: colors.textMuted,
   },
+  // What's Hot / What's New: a second level, so it is lighter than the tabs above it. Words with a
+  // rule under the chosen one, and a hairline running out to the edge.
   trendingToggle: {
     flexDirection: 'row',
-    gap: TAB_GAP,
+    alignItems: 'center',
+    gap: spacing.xl,
     paddingHorizontal: spacing.xl,
-    marginBottom: spacing.md,
   },
   trendingToggleBtn: {
-    flex: 1,
-    height: 36,
-    borderRadius: 0,
-    alignItems: 'center',
+    height: 44,
     justifyContent: 'center',
-    borderWidth: 1.33,
-  },
-  trendingToggleBtnActive: {
-    backgroundColor: colors.backgroundDark,
-    borderColor: colors.backgroundDark,
-  },
-  trendingToggleBtnIdle: {
-    backgroundColor: colors.backgroundElevated,
-    borderColor: colors.borderInput,
   },
   trendingToggleText: {
-    fontSize: 9,
+    fontSize: fontSizes.meta,
     fontFamily: fontFamilies.interBold,
     fontWeight: fontWeights.bold,
-    letterSpacing: 1,
+    letterSpacing: 1.2,
     textTransform: 'uppercase',
   },
   trendingToggleTextActive: {
-    color: colors.textOnTabActive,
+    color: colors.textPrimary,
   },
   trendingToggleTextIdle: {
     color: colors.textSecondary,
   },
+  trendingToggleRule: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 8,
+    height: 2,
+    backgroundColor: colors.browseAccent,
+  },
+  trendingToggleLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.borderInput,
+  },
   lockedBox: {
-    marginHorizontal: spacing.xl,
-    marginTop: spacing.lg,
-    padding: spacing.lg,
-    borderWidth: 1.33,
-    borderColor: colors.borderInput,
-    backgroundColor: colors.backgroundElevated,
+    flex: 1,
     alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing['2xl'],
+    paddingBottom: spacing['3xl'],
+  },
+  lockedIcon: {
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderInput,
+    marginBottom: spacing.base,
   },
   lockedTitle: {
-    fontSize: fontSizes.md,
-    fontFamily: fontFamilies.interBold,
-    fontWeight: fontWeights.bold,
+    fontSize: fontSizes.xl,
+    lineHeight: 26,
+    fontFamily: fontFamilies.frauncesRegular,
     color: colors.textPrimary,
     marginBottom: spacing.sm,
     textAlign: 'center',
   },
   lockedText: {
+    maxWidth: 300,
     fontSize: fontSizes.sm,
     fontFamily: fontFamilies.inter,
     color: colors.textSecondary,
-    lineHeight: 22,
+    lineHeight: 21,
     textAlign: 'center',
-    marginBottom: spacing.md,
   },
   lockedCta: {
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.lg,
+    marginTop: spacing.lg,
+    minHeight: 44,
+    paddingHorizontal: spacing.xl,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: colors.browseAccent,
   },
   lockedCtaText: {
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.interSemiBold,
-    fontWeight: fontWeights.semibold,
-    color: '#ffffff',
-  },
-  sectionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginHorizontal: spacing.xl,
-    marginBottom: spacing.md,
-  },
-  sectionTitle: {
-    fontSize: fontSizes.xs,
+    fontSize: fontSizes.meta,
     fontFamily: fontFamilies.interBold,
     fontWeight: fontWeights.bold,
     letterSpacing: 1.2,
-    color: colors.textPrimary,
     textTransform: 'uppercase',
-  },
-  sectionLine: {
-    width: 48,
-    height: 1,
-    backgroundColor: colors.borderInput,
+    color: '#ffffff',
   },
   errorBox: {
     marginHorizontal: spacing.xl,
     marginBottom: spacing.md,
-    padding: spacing.base,
-    backgroundColor: 'rgba(184, 84, 80, 0.12)',
-    borderRadius: borderRadius.md,
   },
-  errorText: { fontSize: fontSizes.sm, color: colors.error, fontFamily: fontFamilies.inter },
-  loadingBox: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-  },
-  loadingText: {
-    marginTop: spacing.md,
-    fontSize: fontSizes.sm,
-    color: colors.textMuted,
-    fontFamily: fontFamilies.inter,
-  },
-  emptyBox: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-  },
-  emptyText: {
-    fontSize: fontSizes.base,
-    color: colors.textMuted,
-    fontFamily: fontFamilies.inter,
-    textAlign: 'center',
-  },
+  skeletonPad: { paddingHorizontal: spacing.xl },
+  searchLoading: { flex: 1, paddingHorizontal: spacing.xl },
+  searchLoadingCount: { height: 10, width: 76, marginBottom: spacing.sm },
   searchHintBox: {
     flex: 1,
     paddingHorizontal: spacing.xl,
@@ -1492,214 +1399,61 @@ const styles = StyleSheet.create({
     minHeight: 0,
   },
   resultsCountText: {
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.interMedium,
-    fontWeight: fontWeights.medium,
-    color: colors.textPrimary,
-    marginBottom: spacing.md,
+    fontSize: fontSizes.meta,
+    fontFamily: fontFamilies.interBold,
+    fontWeight: fontWeights.bold,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    color: colors.textSecondary,
     paddingHorizontal: spacing.xl,
   },
   searchListContent: { paddingHorizontal: spacing.xl, paddingBottom: spacing['3xl'] },
-  searchCompactRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: spacing.base,
-    minHeight: 80,
-  },
-  searchCompactImgWrap: {
-    width: 80,
-    height: 80,
-    flexShrink: 0,
-    backgroundColor: colors.backgroundMuted,
-    overflow: 'hidden',
-  },
-  searchCompactImg: {
-    width: 80,
-    height: 80,
-  },
-  searchCompactImgPh: {
-    backgroundColor: colors.surface,
-  },
-  searchCompactMid: {
-    flex: 1,
-    marginLeft: spacing.base,
-    justifyContent: 'center',
-    minHeight: 80,
-    paddingRight: spacing.sm,
-  },
-  searchCompactNameRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 4,
-    flexShrink: 1,
-  },
-  searchCompactName: {
-    fontSize: fontSizes.lg,
-    fontFamily: fontFamilies.frauncesRegular,
-    fontWeight: fontWeights.normal,
-    color: colors.textPrimary,
-    lineHeight: 22.5,
-    flexShrink: 1,
-  },
-  searchCompactHood: {
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.frauncesItalic,
-    fontStyle: 'italic',
-    color: colors.textSecondary,
-    marginTop: 2,
-    lineHeight: 16,
-  },
-  searchCompactTags: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    marginTop: 6,
-    alignItems: 'center',
-  },
-  // The column was 36 wide, which left the number about 15 points inside the badge's padding and
-  // border. "9.7" fits in that; "9.5", "8.4" and "8.6" are a little wider and broke onto two lines.
-  // 44 wide with a badge that fills it holds every rating up to "10.0", and keeps the badges the
-  // same width down the list.
-  searchCompactBadgeCol: {
-    width: 44,
-    flexShrink: 0,
-    alignItems: 'stretch',
-    justifyContent: 'center',
-    alignSelf: 'stretch',
-  },
-  searchCompactBadge: {
-    paddingHorizontal: 4,
-  },
   flexList: { flex: 1 },
   trendingListContent: { paddingHorizontal: spacing.xl, paddingBottom: spacing['3xl'] },
   trendingListEmpty: { flexGrow: 1 },
-  cardRowOuter: { marginBottom: 0 },
-  cardRow: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    marginBottom: spacing.xl,
-    minHeight: 112,
-  },
-  cardImageWrap: {
-    width: 112,
-    height: 112,
-    flexShrink: 0,
-    backgroundColor: colors.backgroundMuted,
-    overflow: 'hidden',
-  },
-  cardImage: {
-    width: 112,
-    height: 112,
-  },
-  cardImagePh: {
-    backgroundColor: colors.surface,
-  },
-  cardBody: {
-    flex: 1,
-    marginLeft: spacing.base,
-    justifyContent: 'center',
-    minHeight: 112,
-    paddingVertical: 2,
-  },
-  cardTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  cardName: {
-    flex: 1,
-    fontSize: fontSizes['2xl'],
-    fontFamily: fontFamilies.frauncesRegular,
-    fontWeight: fontWeights.normal,
-    color: colors.textPrimary,
-    lineHeight: fontSizes['2xl'],
-  },
-  ratingBadge: {
-    minWidth: 36,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderWidth: 1.33,
-    borderColor: colors.browseAccentBorder,
-    backgroundColor: colors.browseAccent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ratingBadgeText: {
-    fontSize: fontSizes.meta,
-    fontFamily: fontFamilies.fraunces,
-    fontWeight: fontWeights.bold,
-    color: colors.textOnDark,
-    letterSpacing: -0.275,
-  },
-  cardHood: {
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.frauncesItalic,
-    fontStyle: 'italic',
-    color: colors.textSecondary,
-    marginTop: 4,
-    lineHeight: 20,
-  },
-  cardTagsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    marginTop: 8,
-    alignItems: 'center',
-  },
-  cardTag: {
-    fontSize: fontSizes.micro,
-    fontFamily: fontFamilies.interMedium,
-    fontWeight: fontWeights.medium,
-    letterSpacing: 0.5,
-    color: colors.textTag,
-    textTransform: 'uppercase',
-  },
   listFooterPad: { height: spacing.lg },
-  topListCardGap: { height: spacing.lg },
-  topListCard: { borderRadius: borderRadius.lg },
+  topListsContent: { paddingTop: spacing.xs },
+  topListCardGap: { height: spacing.xl },
+  topListCard: {},
   topListHeroWrap: {
     width: '100%',
-    aspectRatio: 16 / 10,
-    borderRadius: borderRadius.lg,
-    overflow: 'hidden',
-    backgroundColor: colors.surface,
+    aspectRatio: 3 / 2,
   },
-  topListHero: { width: '100%', height: '100%' },
-  topListHeroPh: { backgroundColor: colors.surface },
+  topListSkeletonHero: { width: '100%', aspectRatio: 3 / 2, marginTop: spacing.xs },
+  topListSkeletonTitle: { height: 20, width: '55%', marginTop: spacing.md, marginBottom: spacing.xl },
+  topListCardBody: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.md,
+    paddingTop: spacing.md,
+  },
+  topListTitleCol: { flex: 1, minWidth: 0 },
+  topListTitle: {
+    fontSize: 22,
+    lineHeight: 27,
+    letterSpacing: -0.2,
+    fontFamily: fontFamilies.frauncesRegular,
+    color: colors.textPrimary,
+  },
+  topListByline: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontFamily: fontFamilies.frauncesItalic,
+    color: colors.textSecondary,
+    marginTop: 3,
+  },
   topListBadge: {
-    position: 'absolute',
-    top: spacing.sm,
-    right: spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: borderRadius.full,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.12,
-    shadowRadius: 3,
-    elevation: 2,
+    gap: 5,
+    height: 26,
+    paddingHorizontal: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.borderInput,
   },
   topListBadgeText: {
     fontSize: fontSizes.xs,
     fontFamily: fontFamilies.interSemiBold,
-    color: colors.textPrimary,
-  },
-  topListCardBody: { paddingTop: spacing.sm },
-  topListTitle: {
-    fontSize: fontSizes.lg,
-    fontFamily: fontFamilies.frauncesSemiBold,
-    color: colors.textPrimary,
-  },
-  topListByline: {
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.inter,
     color: colors.textSecondary,
-    marginTop: 2,
   },
 })

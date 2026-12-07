@@ -41,7 +41,7 @@ function OnboardingEntryScreen({ navigation, route, targetRouteName }) {
   if (isRedirecting) {
     return (
       <View style={styles.redirecting}>
-        <ActivityIndicator size="large" color={authColors.accent} />
+        <ActivityIndicator size="small" color={authColors.accent} />
       </View>
     )
   }

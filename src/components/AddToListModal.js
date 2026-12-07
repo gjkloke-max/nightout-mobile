@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   View,
   Text,
@@ -7,11 +7,18 @@ import {
   StyleSheet,
   ScrollView,
   ActivityIndicator,
+  Animated,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { X } from 'lucide-react-native'
+import { X, Plus, Check } from 'lucide-react-native'
 import { getListsForAddModal, addVenueToList } from '../utils/venueLists'
-import { colors, fontSizes, fontWeights, spacing, iconSizes, fontFamilies } from '../theme'
+import { colors, fontSizes, spacing, fontFamilies } from '../theme'
+import { pressScale } from '../theme/motion'
+import PressableScale from './ui/PressableScale'
+import { LoadingState, EmptyState, ErrorNotice } from './ui/StateViews'
+import { usePresence } from '../hooks/usePresence'
+import { useSheetMotion } from '../hooks/useSheetMotion'
+import { haptics } from '../utils/haptics'
 
 function formatListMeta(list) {
   const n = list.item_count ?? 0
@@ -42,6 +49,10 @@ export default function AddToListModal({
   const [selectedListIds, setSelectedListIds] = useState(() => new Set())
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const presence = usePresence(Boolean(isOpen))
+  // The screen behind clears the venue as it closes the sheet; the name stays while it slides away.
+  const shownVenueName = useRef(venueName)
+  if (isOpen) shownVenueName.current = venueName
 
   const loadLists = useCallback(async () => {
     setLoading(true)
@@ -60,6 +71,7 @@ export default function AddToListModal({
   }, [isOpen, venueId, loadLists])
 
   const toggleList = (listId) => {
+    haptics.selection()
     setSelectedListIds((prev) => {
       const next = new Set(prev)
       if (next.has(listId)) next.delete(listId)
@@ -89,6 +101,7 @@ export default function AddToListModal({
       }
     }
     setSaving(false)
+    haptics.success()
     onAdded?.()
     onClose()
   }
@@ -96,6 +109,7 @@ export default function AddToListModal({
   const handleCancel = () => {
     onClose()
   }
+  const sheet = useSheetMotion(presence, handleCancel)
 
   const handleCreateNewListPress = () => {
     if (!venueId || !onNavigateToFullCreateList) return
@@ -103,53 +117,96 @@ export default function AddToListModal({
     onClose()
   }
 
-  if (!isOpen) return null
+  if (!presence.mounted) return null
 
   const useFullCreateFlow = typeof onNavigateToFullCreateList === 'function'
+  const subtitle = shownVenueName.current
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={handleCancel}>
-      <Pressable style={styles.overlay} onPress={handleCancel}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <View style={styles.header}>
-            <View style={styles.headerText}>
-              <Text style={styles.title}>Add to List</Text>
-              {venueName ? <Text style={styles.venueName}>{venueName}</Text> : null}
+    <Modal visible transparent statusBarTranslucent animationType="none" onRequestClose={handleCancel}>
+      <View style={styles.root} pointerEvents={isOpen ? 'auto' : 'none'}>
+        <Animated.View style={[styles.backdrop, { opacity: presence.progress }]}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={handleCancel}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+          />
+        </Animated.View>
+
+        <Animated.View
+          style={[
+            styles.sheet,
+            sheet.style,
+          ]}
+          onLayout={sheet.onLayout}
+        >
+          {/* Pull the header down to close, as with a system sheet. */}
+          <View style={styles.header} {...sheet.dragHandlers}>
+            <View style={sheetGrabberRow} pointerEvents="none">
+              <View style={sheetGrabber} />
             </View>
-            <Pressable onPress={handleCancel} style={styles.closeBtn} hitSlop={12} accessibilityLabel="Close">
-              <X size={20} color={colors.textPrimary} strokeWidth={2} />
-            </Pressable>
+            <View style={styles.headerText}>
+              <Text style={styles.title} accessibilityRole="header">
+                Add to List
+              </Text>
+              {subtitle ? (
+                <Text style={styles.venueName} numberOfLines={1}>
+                  {subtitle}
+                </Text>
+              ) : null}
+            </View>
+            <PressableScale
+              onPress={handleCancel}
+              style={styles.closeBtn}
+              scaleTo={pressScale.icon}
+              dimTo={0.6}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+            >
+              <X size={20} color={colors.textPrimary} strokeWidth={1.75} />
+            </PressableScale>
           </View>
 
           <ScrollView
             style={styles.scroll}
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
           >
-            <Pressable
-              style={[styles.createTile, !useFullCreateFlow && styles.createTileDisabled]}
+            <PressableScale
+              style={styles.createTile}
+              scaleTo={pressScale.card}
+              haptic={useFullCreateFlow ? 'tap' : undefined}
               onPress={useFullCreateFlow ? handleCreateNewListPress : undefined}
               disabled={!useFullCreateFlow}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !useFullCreateFlow }}
             >
-              <View style={styles.createIconWrap}>
-                <Text style={styles.createPlus}>+</Text>
+              <View style={[styles.createIconWrap, !useFullCreateFlow && styles.createIconWrapDisabled]}>
+                <Plus size={18} color={colors.textOnDark} strokeWidth={2} />
               </View>
-              <Text style={styles.createLabel}>CREATE NEW LIST</Text>
-            </Pressable>
+              <Text style={[styles.createLabel, !useFullCreateFlow && styles.createLabelDisabled]}>CREATE NEW LIST</Text>
+            </PressableScale>
 
             <Text style={styles.sectionLabel}>YOUR LISTS</Text>
             {loading ? (
-              <Text style={styles.muted}>Loading lists...</Text>
+              <LoadingState style={styles.state} />
             ) : lists.length === 0 ? (
-              <Text style={styles.muted}>You don&apos;t have any lists yet.</Text>
+              <EmptyState title="You don't have any lists yet." style={styles.state} />
             ) : (
               lists.map((list) => {
                 const checked = selectedListIds.has(list.list_id)
                 return (
-                  <Pressable
+                  <PressableScale
                     key={list.list_id}
                     style={[styles.listRow, checked && styles.listRowSelected]}
+                    scaleTo={pressScale.card}
+                    dimTo={0.9}
                     onPress={() => toggleList(list.list_id)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked }}
+                    accessibilityLabel={`${list.list_name}, ${formatListMeta(list)}`}
                   >
                     <View style={styles.listRowText}>
                       <Text style={styles.listTitle} numberOfLines={1}>
@@ -158,228 +215,229 @@ export default function AddToListModal({
                       <Text style={styles.listMeta}>{formatListMeta(list)}</Text>
                     </View>
                     <View style={[styles.check, checked && styles.checkOn]}>
-                      {checked ? (
-                        <Text style={styles.checkMark} accessibilityLabel="selected">
-                          ✓
-                        </Text>
-                      ) : null}
+                      {checked ? <Check size={14} color={colors.textOnDark} strokeWidth={3} /> : null}
                     </View>
-                  </Pressable>
+                  </PressableScale>
                 )
               })
             )}
-
-            {error ? <Text style={styles.err}>{error}</Text> : null}
           </ScrollView>
 
-          <View style={[styles.footer, { paddingBottom: Math.max(spacing.lg, insets.bottom + 12) }]}>
-            <Pressable style={styles.btnCancel} onPress={handleCancel}>
+          <ErrorNotice message={error} style={styles.errorNotice} />
+
+          <View style={[styles.footer, { paddingBottom: Math.max(spacing.base, insets.bottom + spacing.sm) }]}>
+            <PressableScale style={styles.btnCancel} onPress={handleCancel} accessibilityRole="button">
               <Text style={styles.btnCancelText}>CANCEL</Text>
-            </Pressable>
-            <Pressable
-              style={[styles.btnDone, saving && styles.btnDoneDisabled]}
+            </PressableScale>
+            <PressableScale
+              style={styles.btnDone}
+              dimTo={1}
               onPress={handleDone}
               disabled={saving}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: saving, busy: saving }}
             >
               {saving ? (
-                <ActivityIndicator color="#fff" size="small" />
+                <ActivityIndicator color={colors.textOnDark} size="small" />
               ) : (
                 <Text style={styles.btnDoneText}>DONE</Text>
               )}
-            </Pressable>
+            </PressableScale>
           </View>
-        </Pressable>
-      </Pressable>
+        </Animated.View>
+      </View>
     </Modal>
   )
 }
 
+const sheetGrabberRow = { position: 'absolute', top: 6, left: 0, right: 0, alignItems: 'center' }
+const sheetGrabber = {
+  width: 36,
+  height: 4,
+  borderRadius: 2,
+  backgroundColor: colors.borderInput,
+}
+
 const styles = StyleSheet.create({
-  overlay: {
+  root: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'flex-end',
     alignItems: 'center',
   },
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(24,24,27,0.4)',
+  },
+  // The sheet floats over the page, so it keeps a shadow; square like everything else.
   sheet: {
     width: '100%',
     maxWidth: 448,
     maxHeight: '88%',
-    backgroundColor: '#fafaf8',
+    backgroundColor: colors.backgroundCanvas,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.borderInput,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -6 },
+    shadowOpacity: 0.12,
+    shadowRadius: 16,
+    elevation: 16,
   },
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'flex-start',
-    paddingHorizontal: spacing.lg,
-    paddingTop: 20,
-    paddingBottom: 19,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e4e4e7',
-    minHeight: 88,
+    paddingLeft: spacing.xl,
+    // The 20 pt cross sits in a 44 pt target; this lines its edge up with the sheet margin.
+    paddingRight: spacing.xl - 12,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
   headerText: {
     flex: 1,
-    gap: 4,
+    minWidth: 0,
+    paddingTop: spacing.sm,
     paddingRight: spacing.sm,
   },
   title: {
     fontFamily: fontFamilies.frauncesRegular,
-    fontSize: fontSizes.xl,
+    fontSize: 22,
     lineHeight: 28,
     color: colors.textPrimary,
   },
   venueName: {
+    marginTop: 2,
     fontFamily: fontFamilies.frauncesItalic,
-    fontSize: fontSizes.xs,
-    lineHeight: 16,
-    color: '#71717b',
+    fontSize: 15,
+    lineHeight: 20,
+    color: colors.textSecondary,
   },
   closeBtn: {
-    width: 32,
-    height: 32,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scroll: { maxHeight: 380 },
+  scroll: { flexGrow: 0 },
   scrollContent: {
-    paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
     paddingBottom: spacing.md,
-    gap: spacing.md,
   },
   createTile: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    minHeight: 76,
-    paddingLeft: 18,
-    paddingRight: 8,
-    paddingVertical: 2,
-    borderWidth: 2,
+    gap: spacing.md,
+    minHeight: 60,
+    marginHorizontal: spacing.xl,
+    paddingHorizontal: spacing.md,
+    borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: '#d4d4d8',
+    borderColor: colors.borderInput,
   },
-  createTileDisabled: { opacity: 0.45 },
   createIconWrap: {
-    width: 40,
-    height: 40,
-    backgroundColor: '#18181b',
+    width: 36,
+    height: 36,
+    backgroundColor: colors.backgroundDark,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  createPlus: {
-    color: '#fff',
-    fontSize: 22,
-    fontWeight: fontWeights.normal,
-    marginTop: -2,
-  },
+  createIconWrapDisabled: { backgroundColor: colors.borderInput },
   createLabel: {
     fontFamily: fontFamilies.interBold,
     fontSize: fontSizes.xs,
     letterSpacing: 1.2,
-    fontWeight: fontWeights.bold,
     color: colors.textPrimary,
   },
+  createLabelDisabled: { color: colors.textMuted },
   sectionLabel: {
-    marginTop: spacing.sm,
-    marginBottom: 0,
+    marginTop: spacing.xl,
+    marginHorizontal: spacing.xl,
+    paddingBottom: spacing.sm,
     fontFamily: fontFamilies.interBold,
-    fontSize: 10,
-    letterSpacing: 1.12,
-    fontWeight: fontWeights.bold,
-    color: '#71717b',
+    fontSize: fontSizes.meta,
+    letterSpacing: 1.2,
+    color: colors.textSecondary,
   },
-  muted: { fontSize: fontSizes.sm, color: '#71717b' },
+  state: { flex: 0, paddingVertical: spacing.xl },
+  // A list to tick: a flat row on a hairline, tinted when it is chosen.
   listRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 76,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderColor: '#e4e4e7',
-    backgroundColor: '#fff',
-    marginBottom: spacing.sm,
+    gap: spacing.md,
+    minHeight: 64,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.xl,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.borderInput,
   },
   listRowSelected: {
-    backgroundColor: '#f4f4f5',
-    opacity: 0.95,
+    backgroundColor: 'rgba(157, 23, 77, 0.06)',
   },
-  listRowText: { flex: 1, minWidth: 0, gap: 4 },
+  listRowText: { flex: 1, minWidth: 0, gap: 3 },
   listTitle: {
     fontFamily: fontFamilies.frauncesRegular,
-    fontSize: fontSizes.base,
-    lineHeight: 24,
+    fontSize: fontSizes.lg,
+    lineHeight: 23,
     color: colors.textPrimary,
   },
   listMeta: {
     fontFamily: fontFamilies.interMedium,
-    fontSize: 10,
-    letterSpacing: 1.12,
-    fontWeight: fontWeights.medium,
-    color: '#71717b',
+    fontSize: 10.5,
+    lineHeight: 14,
+    letterSpacing: 1.1,
+    color: colors.textSecondary,
     textTransform: 'uppercase',
   },
   check: {
-    width: 24,
-    height: 24,
-    borderWidth: 2,
-    borderColor: '#d4d4d8',
+    width: 22,
+    height: 22,
+    borderWidth: 1.5,
+    borderColor: colors.borderInput,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#fff',
+    backgroundColor: colors.backgroundElevated,
   },
   checkOn: {
-    borderColor: '#18181b',
-    backgroundColor: '#18181b',
+    borderColor: colors.browseAccent,
+    backgroundColor: colors.browseAccent,
   },
-  checkMark: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: fontWeights.bold,
-    marginTop: -1,
-  },
-  err: { color: colors.error, fontSize: fontSizes.sm, marginTop: spacing.sm },
+  errorNotice: { marginHorizontal: spacing.xl, marginBottom: spacing.md },
+  // The actions stay put at the foot of the sheet, clear of the home indicator.
   footer: {
     flexDirection: 'row',
-    gap: 12,
-    paddingHorizontal: spacing.lg,
-    paddingTop: 16,
-    backgroundColor: '#fff',
-    borderTopWidth: 1,
-    borderTopColor: '#e4e4e7',
+    gap: spacing.md,
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.borderInput,
   },
   btnCancel: {
     flex: 1,
-    height: 45,
+    height: 48,
     borderWidth: 1,
-    borderColor: '#d4d4d8',
+    borderColor: colors.borderInput,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#fff',
+    backgroundColor: colors.backgroundElevated,
   },
   btnCancelText: {
     fontFamily: fontFamilies.interBold,
     fontSize: fontSizes.xs,
     letterSpacing: 1.2,
-    fontWeight: fontWeights.bold,
     color: colors.textPrimary,
   },
   btnDone: {
     flex: 1,
-    height: 45,
-    backgroundColor: '#18181b',
+    height: 48,
+    backgroundColor: colors.browseAccent,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  btnDoneDisabled: { opacity: 0.5 },
   btnDoneText: {
     fontFamily: fontFamilies.interBold,
     fontSize: fontSizes.xs,
     letterSpacing: 1.2,
-    fontWeight: fontWeights.bold,
-    color: '#fff',
+    color: colors.textOnDark,
   },
 })

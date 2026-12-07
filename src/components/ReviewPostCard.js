@@ -1,11 +1,17 @@
-import { useState, useEffect, useMemo } from 'react'
-import { View, Text, StyleSheet, Pressable, Image, Platform } from 'react-native'
-import { Heart, MessageCircle } from 'lucide-react-native'
+import { useState, useEffect, useMemo, useRef } from 'react'
+import { View, Text, StyleSheet, Pressable, Image, Animated } from 'react-native'
+import { Heart, MessageCircle, ChevronRight } from 'lucide-react-native'
 import { likeReview, unlikeReview } from '../services/reviewLikes'
 import VenuePhotoViewer from './VenueProfile/VenuePhotoViewer'
 import { venueFeedThumbUrl } from '../utils/venueFeedThumb'
 import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
-import { colors, fontSizes, fontWeights, spacing, iconSizes, fontFamilies, androidRipple, pressOpacity, hitSlop } from '../theme'
+import { colors, fontSizes, spacing, iconSizes, fontFamilies } from '../theme'
+import { pressScale, springs } from '../theme/motion'
+import PressableScale from './ui/PressableScale'
+import FadeImage from './ui/FadeImage'
+import RatingBadge from './ui/RatingBadge'
+import { useReducedMotion } from '../hooks/useReducedMotion'
+import { haptics } from '../utils/haptics'
 
 function displayName(p) {
   if (!p) return 'Anonymous'
@@ -41,6 +47,8 @@ export default function ReviewPostCard({
   const [liked, setLiked] = useState(!!(currentUserId && (post.likedBy || []).includes(currentUserId)))
   const [photoViewerOpen, setPhotoViewerOpen] = useState(false)
   const [photoIndex, setPhotoIndex] = useState(0)
+  const heartScale = useRef(new Animated.Value(1)).current
+  const reducedMotion = useReducedMotion()
 
   useEffect(() => {
     setLikeCount(post.likeCount ?? 0)
@@ -57,14 +65,26 @@ export default function ReviewPostCard({
   )
   const authorId = post.author?.id || post.user_id
   const authorTappable = !!(onAuthorPress && authorId && currentUserId && authorId !== currentUserId)
+  const authorName = displayName(post.author)
+  const neighborhood = venueNeighborhoodLabel(venue)
+  const ratingText = post.rating10 != null ? Number(post.rating10).toFixed(1) : null
 
   const goToReviewDetail = () => {
     navigation?.navigate?.('SocialReviewDetail', { reviewId: post.venue_review_id })
   }
 
+  /** The heart answers the finger straight away: a tick, and a small pop when it fills. */
+  const acknowledgeLike = (next) => {
+    haptics.selection()
+    if (!next || reducedMotion) return
+    heartScale.setValue(0.8)
+    Animated.spring(heartScale, { toValue: 1, ...springs.pop, useNativeDriver: true }).start()
+  }
+
   const handleLike = async () => {
     if (!currentUserId) return
     const next = !liked
+    acknowledgeLike(next)
     setLiked(next)
     setLikeCount((c) => (next ? c + 1 : Math.max(0, c - 1)))
     if (next) {
@@ -76,57 +96,65 @@ export default function ReviewPostCard({
     }
   }
 
+  const photoCellStyle = photos.length === 1 ? styles.photoSingle : photos.length === 2 ? styles.photoHalf : styles.photoThird
+
   return (
     <View style={[styles.post, isLastInFeed && styles.postLast]}>
+      {/* Who, when, and what they gave it */}
       <View style={styles.headerRow}>
         <Pressable
-          style={({ pressed }) => [styles.headerMain, authorTappable && pressed && styles.headerMainPressed]}
+          style={({ pressed }) => [styles.headerMain, authorTappable && pressed && styles.pressedDim]}
           onPress={() => authorTappable && onAuthorPress(authorId)}
           disabled={!authorTappable}
-          android_ripple={Platform.OS === 'android' ? androidRipple.light : undefined}
+          accessibilityRole={authorTappable ? 'button' : undefined}
+          accessibilityLabel={authorTappable ? `Open profile for ${authorName}` : undefined}
         >
           <View style={styles.avatar}>
             {post.author?.avatar_url ? (
               <Image source={{ uri: post.author.avatar_url }} style={styles.avatarImg} />
             ) : (
-              <Text style={styles.avatarText}>{displayName(post.author).slice(0, 2).toUpperCase()}</Text>
+              <Text style={styles.avatarText}>{authorName.slice(0, 2).toUpperCase()}</Text>
             )}
           </View>
           <View style={styles.authorInfo}>
-            <Text style={styles.authorName}>{displayName(post.author)}</Text>
+            <Text style={styles.authorName} numberOfLines={1}>
+              {authorName}
+            </Text>
             <Text style={styles.time}>{formatTime(post.review_date || post.created_at)}</Text>
           </View>
         </Pressable>
-        {post.rating10 != null ? (
-          <View style={styles.ratingBadge} accessibilityLabel={`Rating ${Number(post.rating10).toFixed(1)} out of 10`}>
-            <Text style={styles.ratingBadgeText}>{Number(post.rating10).toFixed(1)}</Text>
-          </View>
-        ) : null}
+        {ratingText ? <RatingBadge value={ratingText} size="md" /> : null}
       </View>
 
-      <Pressable
+      {/* Where: the photograph runs to the edge of the panel */}
+      <PressableScale
         style={styles.venueRow}
+        scaleTo={pressScale.card}
+        dimTo={0.9}
         onPress={() => onVenuePress?.(venue)}
-        android_ripple={Platform.OS === 'android' ? androidRipple.light : undefined}
+        accessibilityRole="button"
+        accessibilityLabel={[venue?.name || 'Venue', neighborhood].filter(Boolean).join(', ')}
       >
-        <View style={styles.venueThumb}>
-          {venueThumb ? (
-            <Image source={{ uri: venueThumb }} style={styles.venueThumbImg} resizeMode="cover" />
-          ) : (
-            <View style={[styles.venueThumbImg, styles.venueThumbEmpty]} />
-          )}
-        </View>
+        <FadeImage uri={venueThumb} style={styles.venueThumb} iconSize={20} />
         <View style={styles.venueInfo}>
-          <Text style={styles.venueName}>{venue?.name || 'Venue'}</Text>
-          {venueNeighborhoodLabel(venue) ? <Text style={styles.venueNeighborhood}>{venueNeighborhoodLabel(venue)}</Text> : null}
+          <Text style={styles.venueName} numberOfLines={2}>
+            {venue?.name || 'Venue'}
+          </Text>
+          {neighborhood ? (
+            <Text style={styles.venueNeighborhood} numberOfLines={1}>
+              {neighborhood}
+            </Text>
+          ) : null}
         </View>
-      </Pressable>
+        <ChevronRight size={16} color={colors.textMuted} strokeWidth={1.75} style={styles.venueChevron} />
+      </PressableScale>
 
       {post.review_text ? (
         <Pressable
           onPress={goToReviewDetail}
-          style={({ pressed }) => [pressed && navigation && styles.reviewTextPressed]}
-          android_ripple={Platform.OS === 'android' ? androidRipple.light : undefined}
+          style={({ pressed }) => [pressed && navigation && styles.pressedDim]}
+          accessibilityRole={navigation ? 'button' : undefined}
+          accessibilityHint={navigation ? 'Opens the review and its comments' : undefined}
         >
           <Text style={styles.reviewText}>{post.review_text}</Text>
         </Pressable>
@@ -135,42 +163,51 @@ export default function ReviewPostCard({
       {photos.length > 0 ? (
         <View style={styles.reviewPhotos}>
           {photos.map((p, i) => (
-            <Pressable
+            <PressableScale
               key={p.id != null ? String(p.id) : `rp-${i}`}
-              style={styles.reviewPhotoCell}
+              style={photoCellStyle}
+              scaleTo={pressScale.card}
+              dimTo={0.9}
               onPress={() => {
                 setPhotoIndex(i)
                 setPhotoViewerOpen(true)
               }}
+              accessibilityRole="imagebutton"
+              accessibilityLabel={`Photo ${i + 1} of ${photos.length}`}
             >
-              <Image source={{ uri: p.photo_url }} style={styles.reviewPhotoImg} resizeMode="cover" />
-            </Pressable>
+              <FadeImage uri={p.photo_url} style={styles.reviewPhotoImg} />
+            </PressableScale>
           ))}
         </View>
       ) : null}
 
       <View style={styles.actions}>
         <Pressable
-          style={({ pressed }) => [styles.actionBtn, pressed && { opacity: pressOpacity.default }]}
+          style={({ pressed }) => [styles.actionBtn, pressed && styles.pressedDim]}
           onPress={handleLike}
-          hitSlop={hitSlop.sm}
-          android_ripple={Platform.OS === 'android' ? androidRipple.light : undefined}
+          accessibilityRole="button"
+          accessibilityLabel={liked ? 'Unlike' : 'Like'}
+          accessibilityValue={{ text: `${likeCount} ${likeCount === 1 ? 'like' : 'likes'}` }}
+          accessibilityState={{ selected: liked }}
         >
-          <Heart
-            size={iconSizes.card}
-            color={liked ? colors.browseAccent : colors.textMuted}
-            fill={liked ? colors.browseAccent : 'transparent'}
-            strokeWidth={2}
-          />
-          <Text style={styles.actionText}>{likeCount}</Text>
+          <Animated.View style={{ transform: [{ scale: heartScale }] }}>
+            <Heart
+              size={iconSizes.card}
+              color={liked ? colors.browseAccent : colors.textSecondary}
+              fill={liked ? colors.browseAccent : 'transparent'}
+              strokeWidth={1.75}
+            />
+          </Animated.View>
+          <Text style={[styles.actionText, liked && styles.actionTextLiked]}>{likeCount}</Text>
         </Pressable>
         <Pressable
-          style={({ pressed }) => [styles.actionBtn, pressed && { opacity: pressOpacity.default }]}
+          style={({ pressed }) => [styles.actionBtn, pressed && styles.pressedDim]}
           onPress={goToReviewDetail}
-          hitSlop={hitSlop.sm}
-          android_ripple={Platform.OS === 'android' ? androidRipple.light : undefined}
+          accessibilityRole="button"
+          accessibilityLabel="Comments"
+          accessibilityValue={{ text: `${commentCount} ${commentCount === 1 ? 'comment' : 'comments'}` }}
         >
-          <MessageCircle size={iconSizes.card} color={colors.textMuted} strokeWidth={2} />
+          <MessageCircle size={iconSizes.card} color={colors.textSecondary} strokeWidth={1.75} />
           <Text style={styles.actionText}>{commentCount}</Text>
         </Pressable>
       </View>
@@ -186,156 +223,135 @@ export default function ReviewPostCard({
   )
 }
 
-const serifTime = Platform.select({ ios: 'Georgia', android: 'serif' })
-const serifBody = Platform.select({ ios: 'Georgia', android: 'serif' })
+// Half the space between two photographs: each cell carries it as padding, and the row pulls it
+// back at the edges, so the cells are exact fractions of the width at any screen size.
+const PHOTO_INSET = 3
 
 const styles = StyleSheet.create({
   post: {
     backgroundColor: colors.backgroundCanvas,
     paddingHorizontal: spacing.xl,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.lg,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    paddingTop: spacing.xl,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
   postLast: {
     borderBottomWidth: 0,
   },
+  pressedDim: { opacity: 0.6 },
   headerRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: spacing.md,
+    marginBottom: spacing.base,
   },
-  headerMain: { flexDirection: 'row', alignItems: 'center', flex: 1, minWidth: 0, paddingRight: spacing.sm },
-  headerMainPressed: { opacity: 0.88 },
+  headerMain: { flexDirection: 'row', alignItems: 'center', flex: 1, minWidth: 0, paddingRight: spacing.md },
   avatar: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.backgroundMuted,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
   avatarImg: { width: '100%', height: '100%' },
   avatarText: {
-    fontSize: fontSizes.meta,
-    fontFamily: fontFamilies.interBold,
-    fontWeight: fontWeights.bold,
+    fontSize: fontSizes.xs,
+    fontFamily: fontFamilies.interSemiBold,
+    letterSpacing: 0.4,
     color: colors.textSecondary,
   },
-  authorInfo: { marginLeft: spacing.base },
+  authorInfo: { flex: 1, minWidth: 0, marginLeft: spacing.md },
   authorName: {
-    fontSize: fontSizes.meta,
+    fontSize: fontSizes.xs,
     fontFamily: fontFamilies.interBold,
-    fontWeight: fontWeights.bold,
-    letterSpacing: 0.75,
+    letterSpacing: 0.9,
     textTransform: 'uppercase',
     color: colors.textPrimary,
-    lineHeight: 14,
+    lineHeight: 16,
   },
   time: {
-    fontSize: fontSizes.xs,
-    fontFamily: serifTime,
-    fontStyle: 'italic',
+    fontSize: 13,
+    fontFamily: fontFamilies.frauncesItalic,
     color: colors.textSecondary,
-    lineHeight: 16,
-    marginTop: 2,
-  },
-  ratingBadge: {
-    borderWidth: 1,
-    borderColor: colors.browseAccentBorder,
-    backgroundColor: colors.browseAccent,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    alignSelf: 'flex-start',
-    borderRadius: 4,
-  },
-  ratingBadgeText: {
-    fontFamily: fontFamilies.fraunces,
-    fontSize: 12,
-    lineHeight: 16,
-    color: colors.textOnDark,
-    letterSpacing: -0.3,
+    lineHeight: 18,
+    marginTop: 1,
   },
   venueRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginBottom: spacing.md,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
+    alignItems: 'stretch',
+    marginBottom: spacing.base,
     backgroundColor: colors.backgroundElevated,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderInput,
   },
   venueThumb: {
-    width: 64,
-    height: 64,
-    flexShrink: 0,
-    overflow: 'hidden',
-    backgroundColor: colors.backgroundMuted,
+    width: 76,
+    minHeight: 76,
   },
-  venueThumbImg: { width: '100%', height: '100%' },
-  venueThumbEmpty: { backgroundColor: colors.borderInput },
-  venueInfo: { flex: 1, minWidth: 0 },
+  venueInfo: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'center',
+    paddingVertical: spacing.md,
+    paddingLeft: spacing.base,
+    paddingRight: spacing.sm,
+  },
   venueName: {
-    fontSize: 18,
-    fontFamily: fontFamilies.frauncesSemiBold,
+    fontSize: 19,
+    lineHeight: 24,
+    letterSpacing: -0.2,
+    fontFamily: fontFamilies.frauncesRegular,
     color: colors.textPrimary,
-    lineHeight: 23,
   },
   venueNeighborhood: {
-    fontSize: fontSizes.meta,
-    fontFamily: fontFamilies.interBold,
-    fontWeight: fontWeights.bold,
-    letterSpacing: 0.75,
+    fontSize: 10.5,
+    lineHeight: 14,
+    fontFamily: fontFamilies.interMedium,
+    letterSpacing: 1.1,
     textTransform: 'uppercase',
     color: colors.textSecondary,
-    lineHeight: 14,
-    marginTop: 2,
+    marginTop: 4,
   },
+  venueChevron: { alignSelf: 'center', marginRight: spacing.md },
   reviewText: {
-    fontSize: fontSizes.lg,
-    fontFamily: serifBody,
-    color: '#27272a',
-    lineHeight: 28,
+    fontSize: 17,
+    lineHeight: 27,
+    fontFamily: fontFamilies.frauncesRegular,
+    color: colors.textPrimary,
     marginBottom: spacing.md,
-  },
-  reviewTextPressed: {
-    opacity: 0.85,
   },
   reviewPhotos: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: spacing.md,
+    margin: -PHOTO_INSET,
+    marginBottom: spacing.sm - PHOTO_INSET,
   },
-  reviewPhotoCell: {
-    width: 80,
-    height: 80,
-    borderRadius: 8,
-    overflow: 'hidden',
-    backgroundColor: colors.backgroundMuted,
-  },
+  // One photograph is shown wide; two share the row; three or more sit three to a row.
+  photoSingle: { width: '100%', aspectRatio: 3 / 2, padding: PHOTO_INSET },
+  photoHalf: { width: '50%', aspectRatio: 1, padding: PHOTO_INSET },
+  photoThird: { width: '33.333%', aspectRatio: 1, padding: PHOTO_INSET },
   reviewPhotoImg: { width: '100%', height: '100%' },
   actions: {
     flexDirection: 'row',
     gap: spacing.lg,
-    paddingTop: spacing.xs,
+    marginLeft: -2,
   },
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
+    gap: 6,
     minHeight: 44,
-    paddingVertical: spacing.sm,
+    minWidth: 44,
     paddingRight: spacing.sm,
   },
-  actionText: { fontSize: fontSizes.sm, color: colors.textMuted, fontFamily: fontFamilies.inter, lineHeight: 20 },
+  actionText: {
+    fontSize: fontSizes.sm,
+    color: colors.textSecondary,
+    fontFamily: fontFamilies.interMedium,
+    lineHeight: 20,
+  },
+  actionTextLiked: { color: colors.browseAccent },
 })

@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   TextInput,
-  Pressable,
   ActivityIndicator,
   Platform,
   ScrollView,
@@ -14,8 +13,14 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronRight } from 'lucide-react-native'
 import { authColors, authFonts, authSpacing } from '../../theme/authTheme'
-import { onboardingScrollContentBase, onboardingHeaderStyles } from '../../theme/onboardingLayout'
+import {
+  authFormStyles,
+  onboardingScrollContentBase,
+  onboardingHeaderStyles,
+} from '../../theme/onboardingLayout'
 import { useOnboardingHeader } from '../../components/onboarding/useOnboardingHeader'
+import PressableScale from '../../components/ui/PressableScale'
+import { ErrorNotice } from '../../components/ui/StateViews'
 import { useAuth } from '../../contexts/AuthContext'
 import { supabase } from '../../lib/supabase'
 import { checkUsernameAvailable } from '../../services/profileUsername'
@@ -49,6 +54,11 @@ export default function AboutYouScreen({ navigation }) {
   const [loading, setLoading] = useState(false)
   const debounceRef = useRef(null)
   const addressBlurClearRef = useRef(null)
+  // Which field has the cursor (for its outline only), and the fields "next" on the keyboard moves to.
+  const [focusedField, setFocusedField] = useState(null)
+  const lastNameRef = useRef(null)
+  const usernameRef = useRef(null)
+  const addressRef = useRef(null)
 
   useEffect(() => {
     if (!profile) return
@@ -243,6 +253,8 @@ export default function AboutYouScreen({ navigation }) {
   const scrollExtraBottom =
     addressInputFocused && (predictions.length > 0 || predLoading) ? 140 : 0
 
+  const blur = (name) => setFocusedField((f) => (f === name ? null : f))
+
   return (
     <View style={styles.flex}>
       <ScrollView
@@ -257,37 +269,57 @@ export default function AboutYouScreen({ navigation }) {
         removeClippedSubviews={false}
         showsVerticalScrollIndicator
       >
-        <Text style={onboardingHeaderStyles.title}>About You</Text>
+        <Text style={onboardingHeaderStyles.title} accessibilityRole="header">
+          About You
+        </Text>
         <Text style={onboardingHeaderStyles.sub}>Tell us a bit about yourself</Text>
 
-        {err ? <Text style={styles.error}>{err}</Text> : null}
+        <ErrorNotice message={err} style={authFormStyles.notice} />
 
         <View style={styles.nameLabelsRow}>
-          <Text style={[styles.label, styles.nameCol]}>First name</Text>
-          <Text style={[styles.label, styles.nameCol]}>Last name</Text>
+          <Text style={[authFormStyles.label, styles.nameCol]}>First name</Text>
+          <Text style={[authFormStyles.label, styles.nameCol]}>Last name</Text>
         </View>
         <View style={styles.nameInputsRow}>
           <TextInput
-            style={[styles.input, styles.nameInput]}
+            style={[authFormStyles.input, styles.nameInput, focusedField === 'first' && authFormStyles.inputFocused]}
             value={firstName}
             onChangeText={setFirstName}
             placeholder="First name"
             placeholderTextColor={authColors.textMuted}
             autoCapitalize="words"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => lastNameRef.current?.focus()}
+            onFocus={() => setFocusedField('first')}
+            onBlur={() => blur('first')}
+            accessibilityLabel="First name"
           />
           <TextInput
-            style={[styles.input, styles.nameInput]}
+            ref={lastNameRef}
+            style={[authFormStyles.input, styles.nameInput, focusedField === 'last' && authFormStyles.inputFocused]}
             value={lastName}
             onChangeText={setLastName}
             placeholder="Last name"
             placeholderTextColor={authColors.textMuted}
             autoCapitalize="words"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => usernameRef.current?.focus()}
+            onFocus={() => setFocusedField('last')}
+            onBlur={() => blur('last')}
+            accessibilityLabel="Last name"
           />
         </View>
 
-        <Text style={styles.label}>Username</Text>
+        <Text style={authFormStyles.label}>Username</Text>
         <TextInput
-          style={[styles.input, usernameError ? styles.inputErr : null]}
+          ref={usernameRef}
+          style={[
+            authFormStyles.input,
+            focusedField === 'username' && authFormStyles.inputFocused,
+            usernameError ? authFormStyles.inputError : null,
+          ]}
           value={username}
           onChangeText={(t) => {
             setUsername(t.replace(/[^a-zA-Z0-9_]/g, '').toLowerCase())
@@ -297,12 +329,23 @@ export default function AboutYouScreen({ navigation }) {
           placeholderTextColor={authColors.textMuted}
           autoCapitalize="none"
           autoCorrect={false}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => addressRef.current?.focus()}
+          onFocus={() => setFocusedField('username')}
+          onBlur={() => blur('username')}
+          accessibilityLabel="Username"
         />
-        {usernameError ? <Text style={styles.errorInline}>{usernameError}</Text> : null}
+        {usernameError ? (
+          <Text style={authFormStyles.fieldError} accessibilityRole="alert">
+            {usernameError}
+          </Text>
+        ) : null}
 
-        <Text style={[styles.label, styles.addressLabel]}>Home address</Text>
+        <Text style={authFormStyles.label}>Home address</Text>
         <View style={styles.addressBlock} collapsable={false}>
           <AddressAutocompleteField
+            inputRef={addressRef}
             value={address}
             onChangeText={onAddressChange}
             placeholder={hasAddressAutocomplete() ? 'Start typing your address' : 'Street, city, state'}
@@ -317,20 +360,26 @@ export default function AboutYouScreen({ navigation }) {
         </View>
         <Text style={styles.privacyNote}>{PRIVACY_NOTE}</Text>
 
-        <Pressable
-          style={[styles.continue, (!canContinue || loading) && styles.continueDisabled]}
-          onPress={onContinue}
-          disabled={!canContinue || loading}
-        >
-          {loading ? (
-            <ActivityIndicator color={authColors.onAccent} />
-          ) : (
-            <View style={styles.continueInner}>
-              <Text style={styles.continueText}>Continue</Text>
-              <ChevronRight size={22} color={authColors.onAccent} strokeWidth={2.2} style={styles.continueChevron} />
-            </View>
-          )}
-        </Pressable>
+        {/* The dimming sits on a wrapper: PressableScale drives the button's own opacity. */}
+        <View style={!canContinue && !loading ? authFormStyles.primaryBtnOff : null}>
+          <PressableScale
+            style={authFormStyles.primaryBtn}
+            onPress={onContinue}
+            disabled={!canContinue || loading}
+            accessibilityRole="button"
+            accessibilityLabel="Continue"
+            accessibilityState={{ disabled: !canContinue || loading, busy: loading }}
+          >
+            {loading ? (
+              <ActivityIndicator color={authColors.onAccent} />
+            ) : (
+              <View style={authFormStyles.primaryBtnInner}>
+                <Text style={authFormStyles.primaryBtnText}>Continue</Text>
+                <ChevronRight size={20} color={authColors.onAccent} strokeWidth={2} style={authFormStyles.primaryBtnChevron} />
+              </View>
+            )}
+          </PressableScale>
+        </View>
       </ScrollView>
     </View>
   )
@@ -348,67 +397,20 @@ const styles = StyleSheet.create({
   nameLabelsRow: {
     flexDirection: 'row',
     gap: 12,
-    marginBottom: authSpacing.xs,
   },
-  nameCol: { flex: 1, marginBottom: 0 },
+  nameCol: { flex: 1 },
   nameInputsRow: {
     flexDirection: 'row',
     gap: 12,
     marginBottom: authSpacing.md,
   },
   nameInput: { flex: 1, marginBottom: 0 },
-  label: {
-    fontFamily: authFonts.interMedium,
-    fontSize: 14,
-    color: authColors.textPrimary,
-    marginBottom: authSpacing.xs,
-  },
-  addressLabel: { marginTop: authSpacing.xs },
-  input: {
-    borderWidth: 1,
-    borderColor: authColors.border,
-    paddingHorizontal: authSpacing.md,
-    paddingVertical: 14,
-    fontSize: 16,
-    fontFamily: authFonts.inter,
-    color: authColors.inputText,
-    marginBottom: authSpacing.md,
-    backgroundColor: authColors.surface,
-  },
-  inputErr: { borderColor: authColors.error },
-  error: { fontFamily: authFonts.inter, fontSize: 14, color: authColors.error, marginBottom: authSpacing.md },
-  errorInline: {
-    fontFamily: authFonts.inter,
-    fontSize: 14,
-    color: authColors.error,
-    marginTop: -authSpacing.sm,
-    marginBottom: authSpacing.sm,
-  },
   privacyNote: {
     fontFamily: authFonts.inter,
     fontSize: 12,
     lineHeight: 17,
-    color: authColors.textMuted,
+    color: authColors.textSecondary,
     marginTop: authSpacing.sm,
     marginBottom: authSpacing.lg,
   },
-  continue: {
-    marginTop: authSpacing.sm,
-    backgroundColor: authColors.accent,
-    minHeight: 56,
-    paddingVertical: 16,
-    paddingHorizontal: authSpacing.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '100%',
-  },
-  continueDisabled: { opacity: 0.45 },
-  continueInner: {
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  continueText: { fontFamily: authFonts.interMedium, fontSize: 16, color: authColors.onAccent },
-  continueChevron: { position: 'absolute', right: 4 },
 })

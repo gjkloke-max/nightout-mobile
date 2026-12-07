@@ -6,7 +6,7 @@ import {
   ScrollView,
   TextInput,
   RefreshControl,
-  TouchableOpacity,
+  FlatList,
   Pressable,
   Image,
   ActivityIndicator,
@@ -26,10 +26,15 @@ import {
 import { useDebounce } from '../hooks/useDebounce'
 import ReviewPostCard from '../components/ReviewPostCard'
 import NotificationsBellButton from '../components/NotificationsBellButton'
-import { Plus, Search, MessageCircle, UserPlus } from 'lucide-react-native'
+import { Plus, Search, MessageCircle, UserPlus, Users } from 'lucide-react-native'
 import { inviteFriends } from '../utils/inviteFriends'
 import { getGlobalUnreadDmCount } from '../services/messaging'
-import { colors, fontSizes, fontWeights, spacing, borderRadius, fontFamilies, hitSlop, textStyles } from '../theme'
+import { colors, fontSizes, spacing, fontFamilies, iconSizes } from '../theme'
+import { pressScale } from '../theme/motion'
+import PressableScale from '../components/ui/PressableScale'
+import FadeInView from '../components/ui/FadeInView'
+import { SkeletonBlock } from '../components/ui/Skeleton'
+import { EmptyState } from '../components/ui/StateViews'
 import { WRITE_REVIEW_ORIGIN } from '../navigation/writeReviewOrigin'
 import { subscribeReviewMutated } from '../constants/reviewMutated'
 import { maybeAskForPushAfterFollow } from '../services/pushNotifications'
@@ -227,54 +232,60 @@ export default function SocialScreen() {
 
   if (!user) return null
 
+  const renderPost = ({ item: post, index }) => (
+    <ReviewPostCard
+      post={post}
+      currentUserId={user?.id}
+      onLikeChange={handleLikeChange}
+      onVenuePress={handleVenuePress}
+      onAuthorPress={handleAuthorPress}
+      isLastInFeed={index === feed.length - 1}
+      navigation={navigation}
+    />
+  )
+
   return (
-    <View style={[styles.container, { paddingTop: Math.max(spacing.lg, insets.top) }]}>
-      {/* Figma 93:6 — 70px bar, + | Social | bell */}
-      <View style={styles.headerBar}>
-        <View style={styles.headerInner}>
-          <View style={styles.headerLeft}>
-            <View style={styles.dmWrap}>
-              <TouchableOpacity
-                onPress={openDmHome}
-                style={styles.headerIconBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Messages"
-                hitSlop={hitSlop.md}
-                activeOpacity={0.85}
-              >
-                <MessageCircle size={20} color={colors.textPrimary} strokeWidth={2} />
-              </TouchableOpacity>
-              {dmUnread > 0 ? <View style={styles.dmDot} /> : null}
-            </View>
-            <TouchableOpacity
-              onPress={openWriteReview}
+    <View style={[styles.container, { paddingTop: Math.max(spacing.lg, insets.top) + spacing.md }]}>
+      {/* Title on the left, as on Browse; the tab's three actions on the right. */}
+      <View style={styles.headerBlock}>
+        <View style={styles.headerRow}>
+          <Text style={styles.headerTitle} accessibilityRole="header">
+            Social
+          </Text>
+          <View style={styles.headerActions}>
+            <PressableScale
+              onPress={openDmHome}
               style={styles.headerIconBtn}
+              scaleTo={pressScale.icon}
+              dimTo={0.6}
+              accessibilityRole="button"
+              accessibilityLabel={dmUnread > 0 ? 'Messages, unread' : 'Messages'}
+            >
+              <MessageCircle size={iconSizes.header} color={colors.textPrimary} strokeWidth={1.75} />
+              {dmUnread > 0 ? <View style={styles.dmDot} /> : null}
+            </PressableScale>
+            <NotificationsBellButton />
+            <PressableScale
+              onPress={openWriteReview}
+              style={styles.reviewBtn}
+              dimTo={1}
+              haptic="tap"
               accessibilityRole="button"
               accessibilityLabel="Write a review"
-              hitSlop={hitSlop.md}
-              activeOpacity={0.85}
             >
-              <Plus size={20} color={colors.textPrimary} strokeWidth={2} />
-            </TouchableOpacity>
-          </View>
-          <View style={styles.headerTitleWrap} pointerEvents="none">
-            <Text style={styles.headerTitle}>Social</Text>
-          </View>
-          <View style={styles.headerRight}>
-            <NotificationsBellButton />
+              <Plus size={14} color={colors.textOnDark} strokeWidth={2.5} />
+              <Text style={styles.reviewBtnText}>Review</Text>
+            </PressableScale>
           </View>
         </View>
-      </View>
 
-      {/* Figma 88:5729 Social — search strip (Text Input + icon); Cancel is app addition */}
-      <View style={styles.searchFieldWrap}>
-        <View style={styles.figmaSearchRow}>
+        <View style={[styles.searchRow, searchFocused && styles.searchRowFocused]}>
           <View style={styles.searchIconSlot}>
             <Search size={18} color={colors.borderInput} strokeWidth={2} />
           </View>
           <TextInput
             ref={searchInputRef}
-            style={styles.figmaSearchInput}
+            style={styles.searchInput}
             placeholder={SEARCH_PLACEHOLDER}
             placeholderTextColor={colors.textTag}
             value={searchQuery}
@@ -284,15 +295,18 @@ export default function SocialScreen() {
             onSubmitEditing={() => Keyboard.dismiss()}
             returnKeyType="search"
             autoCorrect={false}
+            accessibilityLabel="Search friends or reviews"
           />
           {showSearchCancel ? (
-            <TouchableOpacity
+            <PressableScale
               onPress={exitSearchMode}
               style={styles.cancelBtn}
               hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel search"
             >
               <Text style={styles.cancelText}>Cancel</Text>
-            </TouchableOpacity>
+            </PressableScale>
           ) : null}
         </View>
       </View>
@@ -300,106 +314,134 @@ export default function SocialScreen() {
       {isSearching ? (
         <View style={styles.searchSection}>
           {searchLoading ? (
-            <View style={styles.center}>
-              <ActivityIndicator size="large" color={colors.browseAccent} />
-              <Text style={styles.searchingText}>Searching...</Text>
+            <View style={styles.peopleSkeleton}>
+              {[0, 1, 2, 3].map((i) => (
+                <View key={i} style={styles.personSkeletonRow}>
+                  <SkeletonBlock style={styles.personSkeletonAvatar} />
+                  <SkeletonBlock style={styles.personSkeletonName} />
+                </View>
+              ))}
             </View>
           ) : searchResults.length === 0 ? (
-            <View style={styles.center}>
-              <Text style={styles.emptySearchText}>No users found</Text>
-            </View>
+            <EmptyState icon={Search} title="No users found" />
           ) : (
             <ScrollView
               style={styles.searchList}
               contentContainerStyle={styles.searchListContent}
               keyboardShouldPersistTaps="handled"
             >
-              {searchResults.map((u) => {
-                const status = followStatusMap.get(u.id) || 'none'
-                const loadingFollow = followLoading === u.id
-                const label = loadingFollow ? '...' : status === 'following' ? 'Following' : status === 'pending' ? 'Requested' : 'Follow'
-                return (
-                  <View key={u.id} style={styles.searchItem}>
-                    <Pressable
-                      style={styles.searchItemLeft}
-                      onPress={() => handleSearchUserPress(u.id)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Open profile for ${displayName(u)}`}
-                    >
-                      <View style={styles.avatarWrap}>
-                        {u.avatar_url ? (
-                          <Image source={{ uri: u.avatar_url }} style={styles.avatar} />
+              <FadeInView>
+                {searchResults.map((u) => {
+                  const status = followStatusMap.get(u.id) || 'none'
+                  const loadingFollow = followLoading === u.id
+                  const label = status === 'following' ? 'Following' : status === 'pending' ? 'Requested' : 'Follow'
+                  const quiet = status === 'following' || status === 'pending'
+                  return (
+                    <View key={u.id} style={styles.personRow}>
+                      <Pressable
+                        style={({ pressed }) => [styles.personMain, pressed && styles.pressedDim]}
+                        onPress={() => handleSearchUserPress(u.id)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open profile for ${displayName(u)}`}
+                      >
+                        <View style={styles.avatarWrap}>
+                          {u.avatar_url ? (
+                            <Image source={{ uri: u.avatar_url }} style={styles.avatar} />
+                          ) : (
+                            <Text style={styles.avatarText}>{displayName(u).slice(0, 2).toUpperCase()}</Text>
+                          )}
+                        </View>
+                        <Text style={styles.personName} numberOfLines={1}>
+                          {displayName(u)}
+                        </Text>
+                      </Pressable>
+                      <PressableScale
+                        style={[
+                          styles.followBtn,
+                          status === 'following' && styles.followBtnFollowing,
+                          status === 'pending' && styles.followBtnPending,
+                        ]}
+                        dimTo={quiet ? 0.6 : 1}
+                        haptic="selection"
+                        onPress={() => handleFollow(u.id)}
+                        disabled={loadingFollow}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${label} ${displayName(u)}`}
+                        accessibilityState={{ busy: loadingFollow }}
+                      >
+                        {loadingFollow ? (
+                          <ActivityIndicator size="small" color={quiet ? colors.textSecondary : colors.textOnDark} />
                         ) : (
-                          <Text style={styles.avatarText}>{displayName(u).slice(0, 2).toUpperCase()}</Text>
+                          <Text style={[styles.followBtnText, quiet && styles.followBtnTextQuiet]}>{label}</Text>
                         )}
-                      </View>
-                      <Text style={styles.searchItemName}>{displayName(u)}</Text>
-                    </Pressable>
-                    <Pressable
-                      style={[
-                        styles.followBtn,
-                        status === 'following' && styles.followBtnFollowing,
-                        status === 'pending' && styles.followBtnPending,
-                        loadingFollow && styles.followBtnDisabled,
-                      ]}
-                      onPress={() => handleFollow(u.id)}
-                      disabled={loadingFollow}
-                    >
-                      <Text style={[
-                        styles.followBtnText,
-                        (status === 'following' || status === 'pending') && styles.followBtnTextMuted,
-                      ]}>
-                        {label}
-                      </Text>
-                    </Pressable>
-                  </View>
-                )
-              })}
+                      </PressableScale>
+                    </View>
+                  )
+                })}
+              </FadeInView>
             </ScrollView>
           )}
         </View>
       ) : loading ? (
-        <View style={styles.center}>
-          <Text style={styles.loadingText}>Loading feed...</Text>
+        <View accessibilityRole="progressbar" accessibilityLabel="Loading feed">
+          {[0, 1].map((i) => (
+            <View key={i} style={styles.postSkeleton}>
+              <View style={styles.postSkeletonHead}>
+                <SkeletonBlock style={styles.personSkeletonAvatar} />
+                <View style={styles.postSkeletonHeadText}>
+                  <SkeletonBlock style={styles.postSkeletonName} />
+                  <SkeletonBlock style={styles.postSkeletonTime} />
+                </View>
+              </View>
+              <SkeletonBlock style={styles.postSkeletonVenue} />
+              <SkeletonBlock style={styles.postSkeletonLine} />
+              <SkeletonBlock style={styles.postSkeletonLine} />
+              <SkeletonBlock style={[styles.postSkeletonLine, styles.postSkeletonLineShort]} />
+            </View>
+          ))}
         </View>
       ) : feed.length === 0 ? (
-        <View style={styles.emptyState}>
-          <Text style={[textStyles.emptyTitle, styles.emptyTitleSpacing]}>Your feed is empty</Text>
-          <Text style={textStyles.emptySubtitle}>
+        <FadeInView style={styles.emptyState}>
+          <View style={styles.emptyIcon}>
+            <Users size={22} color={colors.textSecondary} strokeWidth={1.5} />
+          </View>
+          <Text style={styles.emptyTitle}>Your feed is empty</Text>
+          <Text style={styles.emptyMessage}>
             Follow friends to see their reviews here. Search above for people already on Brio, or invite the ones who
             are not.
           </Text>
-          <TouchableOpacity
+          <PressableScale
             style={styles.inviteBtn}
+            dimTo={1}
+            haptic="tap"
             onPress={() => inviteFriends({ userId: user.id })}
             accessibilityRole="button"
             accessibilityLabel="Invite friends"
-            activeOpacity={0.85}
           >
-            <UserPlus size={18} color={colors.textOnDark} strokeWidth={2} />
+            <UserPlus size={16} color={colors.textOnDark} strokeWidth={2} />
             <Text style={styles.inviteBtnText}>Invite Friends</Text>
-          </TouchableOpacity>
-        </View>
+          </PressableScale>
+        </FadeInView>
       ) : (
-        <ScrollView
+        <FlatList
           style={styles.scroll}
+          data={feed}
+          keyExtractor={(post) => String(post.venue_review_id)}
+          renderItem={renderPost}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.browseAccent]} />}
-        >
-          {feed.map((post, index) => (
-            <ReviewPostCard
-              key={post.venue_review_id}
-              post={post}
-              currentUserId={user?.id}
-              onLikeChange={handleLikeChange}
-              onVenuePress={handleVenuePress}
-              onAuthorPress={handleAuthorPress}
-              isLastInFeed={index === feed.length - 1}
-              navigation={navigation}
+          showsVerticalScrollIndicator={false}
+          initialNumToRender={4}
+          windowSize={9}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={[colors.browseAccent]}
+              tintColor={colors.browseAccent}
             />
-          ))}
-        </ScrollView>
+          }
+        />
       )}
     </View>
   )
@@ -407,187 +449,228 @@ export default function SocialScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.backgroundCanvas },
-  headerBar: {
-    borderBottomWidth: 2,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.backgroundCanvas,
+  headerBlock: {
+    paddingHorizontal: spacing.xl,
+    paddingBottom: spacing.md,
+    gap: spacing.lg,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
-  headerInner: {
-    position: 'relative',
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.xl,
-    paddingVertical: 16,
-    minHeight: 70,
   },
-  headerLeft: {
+  headerTitle: {
+    fontFamily: fontFamilies.frauncesRegular,
+    fontSize: fontSizes['4xl'],
+    lineHeight: 42,
+    letterSpacing: -0.5,
+    color: colors.textPrimary,
+  },
+  headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    zIndex: 1,
   },
-  dmWrap: {
-    position: 'relative',
-    width: 36,
-    height: 36,
+  headerIconBtn: {
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
   dmDot: {
     position: 'absolute',
-    top: 2,
-    right: 2,
+    top: 8,
+    right: 8,
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#a50036',
-    borderWidth: 2,
-    borderColor: colors.backgroundCanvas,
+    backgroundColor: colors.browseAccent,
   },
-  /** True center over full bar; left/right controls stay at zIndex 1 */
-  headerTitleWrap: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    bottom: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 0,
-  },
-  headerTitle: {
-    fontFamily: fontFamilies.frauncesSemiBold,
-    fontSize: fontSizes['2xl'],
-    color: colors.textPrimary,
-    letterSpacing: -0.3,
-  },
-  headerRight: {
-    zIndex: 1,
-    minWidth: 40,
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-  },
-  headerIconBtn: {
-    zIndex: 1,
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.borderInput,
-    borderRadius: borderRadius.sm,
-  },
-  /** Figma 88:5729 — Container x=24 y=16; Text Input underline #d4d4d8, h~41.33 */
-  searchFieldWrap: {
-    paddingHorizontal: spacing.xl,
-    paddingTop: 16,
-    paddingBottom: 16,
-    backgroundColor: colors.backgroundCanvas,
-  },
-  figmaSearchRow: {
+  // The one thing this tab is for making: given a label and the accent, not just a plus sign.
+  reviewBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 41.33,
-    borderBottomWidth: 2,
+    gap: 6,
+    height: 36,
+    marginLeft: spacing.sm,
+    paddingHorizontal: spacing.md,
+    backgroundColor: colors.browseAccent,
+  },
+  reviewBtnText: {
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.meta,
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
+    color: colors.textOnDark,
+  },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 46,
+    borderBottomWidth: 1,
     borderBottomColor: colors.borderInput,
-    paddingVertical: 10,
-    paddingRight: 16,
+    paddingBottom: 12,
+  },
+  searchRowFocused: {
+    borderBottomColor: colors.textPrimary,
   },
   cancelBtn: {
     justifyContent: 'center',
-    paddingLeft: spacing.sm,
-    marginLeft: spacing.xs,
+    paddingLeft: spacing.md,
   },
   cancelText: {
     fontSize: fontSizes.sm,
     fontFamily: fontFamilies.interMedium,
-    fontWeight: fontWeights.medium,
     color: colors.textPrimary,
     lineHeight: 20,
   },
   searchIconSlot: {
     width: 18,
-    marginRight: 14,
+    marginRight: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  figmaSearchInput: {
+  searchInput: {
     flex: 1,
     minWidth: 0,
     paddingVertical: 0,
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.interMedium,
-    fontWeight: fontWeights.medium,
+    fontSize: fontSizes.base,
+    fontFamily: fontFamilies.inter,
     color: colors.textPrimary,
   },
+  pressedDim: { opacity: 0.6 },
   searchSection: { flex: 1 },
   searchList: { flex: 1 },
   searchListContent: { paddingHorizontal: spacing.xl, paddingBottom: spacing['3xl'] },
-  searchItem: {
+  personRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.base,
-    backgroundColor: colors.backgroundElevated,
-    borderRadius: borderRadius.md,
-    marginBottom: spacing.sm,
+    gap: spacing.md,
+    minHeight: 68,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
-  searchItemLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
+  personMain: { flexDirection: 'row', alignItems: 'center', flex: 1, minWidth: 0, minHeight: 68 },
   avatarWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.border,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.backgroundMuted,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: spacing.md,
     overflow: 'hidden',
   },
   avatar: { width: '100%', height: '100%' },
-  avatarText: { fontSize: fontSizes.sm, color: colors.textMuted, fontWeight: fontWeights.semibold },
-  searchItemName: { fontSize: fontSizes.base, color: colors.textPrimary, fontWeight: fontWeights.medium },
+  avatarText: {
+    fontSize: fontSizes.xs,
+    fontFamily: fontFamilies.interSemiBold,
+    letterSpacing: 0.4,
+    color: colors.textSecondary,
+  },
+  personName: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: fontSizes.base,
+    fontFamily: fontFamilies.interMedium,
+    color: colors.textPrimary,
+  },
   followBtn: {
-    paddingHorizontal: spacing.base,
-    paddingVertical: spacing.sm,
-    borderRadius: borderRadius.md,
+    minWidth: 104,
+    height: 36,
+    paddingHorizontal: spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.browseAccent,
     backgroundColor: colors.browseAccent,
   },
-  followBtnFollowing: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  followBtnPending: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.browseAccent },
-  followBtnDisabled: { opacity: 0.6 },
+  followBtnFollowing: { backgroundColor: 'transparent', borderColor: colors.borderInput },
+  followBtnPending: { backgroundColor: 'transparent', borderColor: colors.browseAccent },
   followBtnText: {
-    fontSize: fontSizes.sm,
-    fontWeight: fontWeights.semibold,
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.meta,
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
     color: colors.textOnDark,
   },
-  followBtnTextMuted: { color: colors.textPrimary },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.xl },
-  searchingText: { marginTop: spacing.sm, fontSize: fontSizes.sm, color: colors.textMuted },
-  emptySearchText: { fontSize: fontSizes.base, color: colors.textMuted },
-  loadingText: { fontSize: fontSizes.sm, color: colors.textMuted },
-  emptyState: { flex: 1, padding: spacing.xl, justifyContent: 'center', alignItems: 'center' },
-  emptyTitleSpacing: { marginBottom: spacing.sm },
+  followBtnTextQuiet: { color: colors.textPrimary },
+  peopleSkeleton: { paddingHorizontal: spacing.xl },
+  personSkeletonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 68,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
+  },
+  personSkeletonAvatar: { width: 44, height: 44, borderRadius: 22 },
+  personSkeletonName: { width: 140, height: 14, marginLeft: spacing.md },
+  postSkeleton: {
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.xl,
+    paddingBottom: spacing.xl,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
+  },
+  postSkeletonHead: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.base },
+  postSkeletonHeadText: { marginLeft: spacing.md, gap: 8 },
+  postSkeletonName: { width: 120, height: 11 },
+  postSkeletonTime: { width: 64, height: 10 },
+  postSkeletonVenue: { height: 76, marginBottom: spacing.base },
+  postSkeletonLine: { height: 13, marginBottom: 12 },
+  postSkeletonLineShort: { width: '60%' },
+  emptyState: {
+    flex: 1,
+    paddingHorizontal: spacing['2xl'],
+    paddingBottom: spacing['3xl'],
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  emptyIcon: {
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderInput,
+    marginBottom: spacing.base,
+  },
+  emptyTitle: {
+    fontFamily: fontFamilies.frauncesRegular,
+    fontSize: fontSizes.xl,
+    lineHeight: 26,
+    color: colors.textPrimary,
+    textAlign: 'center',
+    marginBottom: spacing.sm,
+  },
+  emptyMessage: {
+    maxWidth: 300,
+    fontFamily: fontFamilies.inter,
+    fontSize: fontSizes.sm,
+    lineHeight: 21,
+    color: colors.textSecondary,
+    textAlign: 'center',
+  },
   inviteBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    marginTop: spacing.xl,
+    marginTop: spacing.lg,
+    minHeight: 44,
     paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.md,
-    borderRadius: borderRadius.md,
     backgroundColor: colors.browseAccent,
   },
   inviteBtnText: {
-    fontFamily: fontFamilies.interSemiBold,
-    fontSize: fontSizes.base,
-    fontWeight: fontWeights.semibold,
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.meta,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
     color: colors.textOnDark,
   },
   scroll: { flex: 1 },
   scrollContent: {
-    paddingTop: spacing['2xl'],
     paddingBottom: spacing['3xl'],
   },
 })

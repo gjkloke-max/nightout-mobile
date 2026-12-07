@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AccessibilityInfo,
-  ActivityIndicator,
   Animated,
-  Easing,
   Linking,
   Modal,
   Pressable,
@@ -16,6 +14,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BookOpen, X } from 'lucide-react-native'
 import { colors, fontSizes, fontFamilies, spacing } from '../../theme'
+import { durations, easings, pressScale } from '../../theme/motion'
+import PressableScale from '../ui/PressableScale'
+import { LoadingState } from '../ui/StateViews'
 import { fetchVenueMenuItems, fetchVenueMenuOutline } from '../../services/venueMenu'
 import { cleanUrl } from '../../utils/venueProfileUtils'
 import {
@@ -129,8 +130,8 @@ function MenuSheet({ sections, source, venueName, onClose }) {
       if (!current) return
       Animated.timing(slide, {
         toValue: 1,
-        duration: reduceMotion.current ? 0 : 300,
-        easing: Easing.out(Easing.cubic),
+        duration: reduceMotion.current ? 0 : durations.sheetIn,
+        easing: easings.sheet,
         useNativeDriver: true,
       }).start()
     }
@@ -150,8 +151,8 @@ function MenuSheet({ sections, source, venueName, onClose }) {
     closing.current = true
     Animated.timing(slide, {
       toValue: 0,
-      duration: reduceMotion.current ? 0 : 220,
-      easing: Easing.in(Easing.cubic),
+      duration: reduceMotion.current ? 0 : durations.sheetOut,
+      easing: easings.in,
       useNativeDriver: true,
     }).start(() => onClose())
   }, [slide, onClose])
@@ -193,7 +194,12 @@ function MenuSheet({ sections, source, venueName, onClose }) {
     <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={close}>
       <View style={styles.overlay}>
         <Animated.View style={[styles.backdrop, { opacity: slide }]}>
-          <Pressable style={styles.backdropPress} onPress={close} accessibilityLabel="Close the menu" />
+          <Pressable
+            style={styles.backdropPress}
+            onPress={close}
+            accessibilityRole="button"
+            accessibilityLabel="Close the menu"
+          />
         </Animated.View>
         <Animated.View
           style={[styles.sheet, { height: sheetHeight, transform: [{ translateY }] }]}
@@ -203,15 +209,22 @@ function MenuSheet({ sections, source, venueName, onClose }) {
             <View style={styles.headerText}>
               <Text style={styles.eyebrow}>Menu</Text>
               {venueName ? (
-                <Text style={styles.title} numberOfLines={2}>
+                <Text style={styles.title} numberOfLines={2} accessibilityRole="header">
                   {venueName}
                 </Text>
               ) : null}
               <Text style={styles.subtitle}>{menuSummaryText(sections)}</Text>
             </View>
-            <Pressable onPress={close} style={styles.closeBtn} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close the menu">
-              <X size={20} color={colors.textPrimary} strokeWidth={2} />
-            </Pressable>
+            <PressableScale
+              onPress={close}
+              style={styles.closeBtn}
+              scaleTo={pressScale.icon}
+              dimTo={0.6}
+              accessibilityRole="button"
+              accessibilityLabel="Close the menu"
+            >
+              <X size={20} color={colors.textPrimary} strokeWidth={1.75} />
+            </PressableScale>
           </View>
 
           {sections.length > 1 ? (
@@ -227,9 +240,12 @@ function MenuSheet({ sections, source, venueName, onClose }) {
                   const id = section.venue_menu_category_id
                   const active = id === activeId
                   return (
-                    <Pressable
+                    <PressableScale
                       key={String(id)}
                       style={[styles.tab, active ? styles.tabActive : styles.tabIdle]}
+                      dimTo={active ? 1 : 0.7}
+                      haptic="selection"
+                      hitSlop={TAB_HIT_SLOP}
                       onPress={() => goToSection(id)}
                       onLayout={(e) => {
                         tabLefts.current[id] = e.nativeEvent.layout.x
@@ -241,24 +257,20 @@ function MenuSheet({ sections, source, venueName, onClose }) {
                       <Text style={[styles.tabText, active ? styles.tabTextActive : styles.tabTextIdle]} numberOfLines={1}>
                         {section.category_name}
                       </Text>
-                    </Pressable>
+                    </PressableScale>
                   )
                 })}
               </ScrollView>
             </View>
           ) : null}
 
-          {state === 'loading' ? (
-            <View style={styles.center}>
-              <ActivityIndicator color={colors.browseAccent} />
-            </View>
-          ) : null}
+          {state === 'loading' ? <LoadingState /> : null}
           {state === 'error' ? (
             <View style={styles.center}>
               <Text style={styles.note}>The menu could not be loaded.</Text>
-              <Pressable style={styles.retryBtn} onPress={load} accessibilityRole="button">
+              <PressableScale style={styles.retryBtn} haptic="tap" onPress={load} accessibilityRole="button">
                 <Text style={styles.retryText}>Try again</Text>
-              </Pressable>
+              </PressableScale>
             </View>
           ) : null}
           {state === 'ready' ? (
@@ -268,6 +280,7 @@ function MenuSheet({ sections, source, venueName, onClose }) {
               contentContainerStyle={{ paddingBottom: insets.bottom + spacing['2xl'] }}
               onScroll={onBodyScroll}
               scrollEventThrottle={32}
+              showsVerticalScrollIndicator={false}
             >
               {sections.map((section) => {
                 const id = section.venue_menu_category_id
@@ -330,19 +343,24 @@ export default function VenueMenu({ sections, source, venueName }) {
           {teaser}
         </Text>
       ) : null}
-      <Pressable
-        style={({ pressed }) => [styles.viewBtn, pressed && styles.viewBtnPressed]}
+      <PressableScale
+        style={styles.viewBtn}
+        dimTo={1}
+        haptic="tap"
         onPress={() => setOpen(true)}
         accessibilityRole="button"
         accessibilityLabel="View the menu"
       >
-        <BookOpen size={16} color="#fff" strokeWidth={2} />
+        <BookOpen size={16} color={colors.textOnDark} strokeWidth={2} />
         <Text style={styles.viewBtnText}>VIEW MENU</Text>
-      </Pressable>
+      </PressableScale>
       {open ? <MenuSheet sections={sections} source={source} venueName={venueName} onClose={() => setOpen(false)} /> : null}
     </>
   )
 }
+
+/** A section tab is 36 points tall; this brings its touch area up to 44. */
+const TAB_HIT_SLOP = { top: 4, bottom: 4 }
 
 const styles = StyleSheet.create({
   // The row on the venue screen
@@ -365,15 +383,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    minHeight: 45,
+    minHeight: 46,
     backgroundColor: colors.browseAccent,
   },
-  viewBtnPressed: { backgroundColor: colors.profileAccentPressed },
   viewBtnText: {
     fontSize: 12,
     fontFamily: fontFamilies.interBold,
     letterSpacing: 1.2,
-    color: '#fff',
+    color: colors.textOnDark,
   },
 
   // The sheet
@@ -413,11 +430,17 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: colors.textSecondary,
   },
-  closeBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  // A 44 pt target; pulled up and out so the cross itself stays where the header's edge is.
+  closeBtn: { width: 44, height: 44, marginTop: -spacing.sm, marginRight: -spacing.md, alignItems: 'center', justifyContent: 'center' },
 
-  tabsWrap: { borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.borderLight, backgroundColor: colors.backgroundElevated },
+  tabsWrap: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderInput,
+    backgroundColor: colors.backgroundElevated,
+  },
   tabs: { paddingHorizontal: spacing.xl, paddingVertical: spacing.md, gap: spacing.sm },
-  tab: { height: 36, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1.33, maxWidth: 220 },
+  tab: { height: 36, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1, maxWidth: 220 },
   tabActive: { backgroundColor: colors.backgroundDark, borderColor: colors.backgroundDark },
   tabIdle: { backgroundColor: colors.backgroundElevated, borderColor: colors.borderInput },
   tabText: { fontSize: fontSizes.meta, fontFamily: fontFamilies.interBold, letterSpacing: 1.1, textTransform: 'uppercase' },
@@ -438,7 +461,7 @@ const styles = StyleSheet.create({
   sectionCount: { fontSize: fontSizes.xs, fontFamily: fontFamilies.inter, color: colors.textTag, fontVariant: ['tabular-nums'] },
   sectionRule: { width: 28, height: 2, backgroundColor: colors.browseAccent, marginTop: spacing.sm, marginBottom: spacing.xs },
 
-  item: { paddingVertical: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
+  item: { paddingVertical: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.borderInput },
   itemLast: { borderBottomWidth: 0 },
   itemLine: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.base },
   itemName: { flex: 1, fontSize: 15, fontFamily: fontFamilies.interSemiBold, color: colors.textPrimary, lineHeight: 21 },
@@ -451,8 +474,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: 3,
     backgroundColor: colors.backgroundElevated,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderInput,
   },
   optionName: { fontSize: fontSizes.xs, fontFamily: fontFamilies.inter, color: colors.textSecondary, lineHeight: 17 },
   optionPrice: { fontSize: fontSizes.xs, fontFamily: fontFamilies.interSemiBold, color: colors.textPrimary, lineHeight: 17, fontVariant: ['tabular-nums'] },
@@ -462,8 +485,8 @@ const styles = StyleSheet.create({
     marginTop: spacing.xl,
     marginHorizontal: spacing.xl,
     paddingTop: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderLight,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.borderInput,
     fontSize: 12,
     fontFamily: fontFamilies.inter,
     color: colors.textSecondary,

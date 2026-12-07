@@ -9,20 +9,31 @@ import {
   ActivityIndicator,
   TextInput,
   Alert,
+  KeyboardAvoidingView,
+  Animated,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { X } from 'lucide-react-native'
+import { X, ChevronRight } from 'lucide-react-native'
 import { getListsForAddModal, createList, addVenuesToListBulk } from '../utils/venueLists'
-import { colors, fontSizes, fontFamilies, spacing, borderRadius } from '../theme'
+import { colors, fontSizes, fontFamilies, spacing } from '../theme'
+import { pressScale } from '../theme/motion'
+import PressableScale from './ui/PressableScale'
+import { LoadingState, EmptyState, ErrorNotice } from './ui/StateViews'
+import { usePresence } from '../hooks/usePresence'
+import { useSheetMotion } from '../hooks/useSheetMotion'
+import { haptics } from '../utils/haptics'
 
 export default function SavePlacesToListModal({ visible, onClose, venueIds = [], sourceTitle, onSaved }) {
   const insets = useSafeAreaInsets()
+  const presence = usePresence(Boolean(visible))
+  const sheet = useSheetMotion(presence, onClose)
   const [lists, setLists] = useState([])
   const [loading, setLoading] = useState(false)
   const [addingToListId, setAddingToListId] = useState(null)
   const [error, setError] = useState(null)
   const [newName, setNewName] = useState('')
   const [creating, setCreating] = useState(false)
+  const [nameFocused, setNameFocused] = useState(false)
 
   const ids = (venueIds || []).map((id) => Number(id)).filter((n) => !Number.isNaN(n))
   const count = ids.length
@@ -49,6 +60,7 @@ export default function SavePlacesToListModal({ visible, onClose, venueIds = [],
       setError(err.message || 'Could not save')
       return
     }
+    haptics.success()
     onSaved?.()
     onClose()
   }
@@ -74,133 +86,248 @@ export default function SavePlacesToListModal({ visible, onClose, venueIds = [],
       setError(bulkErr.message || 'Could not add places')
       return
     }
+    haptics.success()
     onSaved?.()
     onClose()
   }
 
+  const busy = addingToListId != null || creating
+
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View style={[styles.wrap, { paddingTop: insets.top }]}>
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>Save to my lists</Text>
-          <Pressable onPress={onClose} hitSlop={12}>
-            <X size={22} color={colors.textPrimary} />
-          </Pressable>
-        </View>
-        {sourceTitle ? (
-          <Text style={styles.context}>
-            From <Text style={styles.bold}>{sourceTitle}</Text>
-            {count > 0 ? ` · ${count} ${count === 1 ? 'place' : 'places'}` : ''}
-          </Text>
-        ) : null}
-        {error ? <Text style={styles.errText}>{error}</Text> : null}
-        {loading ? (
-          <ActivityIndicator style={styles.loader} color={colors.browseAccent} />
-        ) : (
-          <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
-            {(lists || []).map((l) => (
-              <Pressable
-                key={l.list_id}
-                style={styles.row}
-                onPress={() => handlePickList(l.list_id)}
-                disabled={addingToListId != null || creating}
-              >
-                <Text style={styles.rowTitle} numberOfLines={2}>
-                  {l.list_name}
-                </Text>
-                {addingToListId === l.list_id ? <ActivityIndicator color={colors.browseAccent} /> : <Text style={styles.chevron}>›</Text>}
-              </Pressable>
-            ))}
-            <View style={styles.newBlock}>
-              <Text style={styles.newLabel}>New list</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="List name"
-                placeholderTextColor={colors.textMuted}
-                value={newName}
-                onChangeText={setNewName}
-              />
-              <Pressable
-                style={[styles.createBtn, creating && styles.createBtnDisabled]}
-                onPress={handleCreate}
-                disabled={creating || addingToListId != null}
-              >
-                {creating ? (
-                  <ActivityIndicator color={colors.textOnDark} />
-                ) : (
-                  <Text style={styles.createBtnText}>Create & save</Text>
-                )}
-              </Pressable>
+    <Modal visible={presence.mounted} transparent statusBarTranslucent animationType="none" onRequestClose={onClose}>
+      <KeyboardAvoidingView
+        style={[styles.root, { paddingTop: Math.max(spacing.lg, insets.top) + spacing.xl }]}
+        behavior="padding"
+        pointerEvents={visible ? 'auto' : 'none'}
+      >
+        <Animated.View style={[styles.backdrop, { opacity: presence.progress }]}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+          />
+        </Animated.View>
+
+        <Animated.View
+          style={[
+            styles.sheet,
+            sheet.style,
+          ]}
+          onLayout={sheet.onLayout}
+        >
+          {/* Pull the header down to close, as with a system sheet. */}
+          <View style={styles.header} {...sheet.dragHandlers}>
+            <View style={sheetGrabberRow} pointerEvents="none">
+              <View style={sheetGrabber} />
             </View>
-          </ScrollView>
-        )}
-      </View>
+            <View style={styles.headerText}>
+              <Text style={styles.headerTitle} accessibilityRole="header">
+                Save to my lists
+              </Text>
+              {sourceTitle ? (
+                <Text style={styles.context} numberOfLines={2}>
+                  From <Text style={styles.bold}>{sourceTitle}</Text>
+                  {count > 0 ? ` · ${count} ${count === 1 ? 'place' : 'places'}` : ''}
+                </Text>
+              ) : null}
+            </View>
+            <PressableScale
+              onPress={onClose}
+              style={styles.closeBtn}
+              scaleTo={pressScale.icon}
+              dimTo={0.6}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+            >
+              <X size={20} color={colors.textPrimary} strokeWidth={1.75} />
+            </PressableScale>
+          </View>
+
+          {loading ? (
+            <LoadingState style={styles.state} />
+          ) : (lists || []).length === 0 ? (
+            <EmptyState title="You don't have any lists yet." style={styles.state} />
+          ) : (
+            <ScrollView style={styles.list} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              {(lists || []).map((l) => (
+                <PressableScale
+                  key={l.list_id}
+                  style={styles.row}
+                  scaleTo={pressScale.card}
+                  dimTo={0.9}
+                  onPress={() => handlePickList(l.list_id)}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Save to ${l.list_name}`}
+                  accessibilityState={{ disabled: busy, busy: addingToListId === l.list_id }}
+                >
+                  <Text style={styles.rowTitle} numberOfLines={2}>
+                    {l.list_name}
+                  </Text>
+                  {addingToListId === l.list_id ? (
+                    <ActivityIndicator size="small" color={colors.browseAccent} />
+                  ) : (
+                    <ChevronRight size={18} color={colors.textSecondary} strokeWidth={1.75} />
+                  )}
+                </PressableScale>
+              ))}
+            </ScrollView>
+          )}
+
+          <ErrorNotice message={error} style={styles.errorNotice} />
+
+          {/* The new-list field and its button stay at the foot of the sheet, above the keyboard
+              and clear of the home indicator. */}
+          <View style={[styles.newBlock, { paddingBottom: Math.max(spacing.base, insets.bottom + spacing.sm) }]}>
+            <Text style={styles.newLabel}>New list</Text>
+            <TextInput
+              style={[styles.input, nameFocused && styles.inputFocused]}
+              placeholder="List name"
+              placeholderTextColor={colors.textMuted}
+              value={newName}
+              onChangeText={setNewName}
+              onFocus={() => setNameFocused(true)}
+              onBlur={() => setNameFocused(false)}
+              accessibilityLabel="New list name"
+            />
+            <PressableScale
+              style={styles.createBtn}
+              dimTo={1}
+              onPress={handleCreate}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: busy, busy: creating }}
+            >
+              {creating ? (
+                <ActivityIndicator size="small" color={colors.textOnDark} />
+              ) : (
+                <Text style={styles.createBtnText}>Create & save</Text>
+              )}
+            </PressableScale>
+          </View>
+        </Animated.View>
+      </KeyboardAvoidingView>
     </Modal>
   )
 }
 
+const sheetGrabberRow = { position: 'absolute', top: 6, left: 0, right: 0, alignItems: 'center' }
+const sheetGrabber = {
+  width: 36,
+  height: 4,
+  borderRadius: 2,
+  backgroundColor: colors.borderInput,
+}
+
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: colors.backgroundCanvas },
+  root: { flex: 1, justifyContent: 'flex-end' },
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(24,24,27,0.4)',
+  },
+  // The sheet floats over the page, so it keeps a shadow; square like everything else. It gives
+  // up height when the keyboard takes it, and the list of lists is what shrinks.
+  sheet: {
+    flexShrink: 1,
+    backgroundColor: colors.backgroundCanvas,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.borderInput,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -6 },
+    shadowOpacity: 0.12,
+    shadowRadius: 16,
+    elevation: 16,
+  },
   header: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.base,
+    alignItems: 'flex-start',
+    paddingLeft: spacing.xl,
+    // The 20 pt cross sits in a 44 pt target; this lines its edge up with the sheet margin.
+    paddingRight: spacing.xl - 12,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
+  },
+  headerText: {
+    flex: 1,
+    minWidth: 0,
+    paddingTop: spacing.sm,
+    paddingRight: spacing.sm,
   },
   headerTitle: {
-    fontSize: fontSizes.lg,
-    fontFamily: fontFamilies.frauncesSemiBold,
+    fontFamily: fontFamilies.frauncesRegular,
+    fontSize: 22,
+    lineHeight: 28,
     color: colors.textPrimary,
   },
   context: {
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.base,
+    marginTop: spacing.xs,
     fontSize: fontSizes.sm,
+    lineHeight: 20,
     fontFamily: fontFamilies.inter,
     color: colors.textSecondary,
   },
+  closeBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   bold: { fontFamily: fontFamilies.interSemiBold, color: colors.textPrimary },
-  errText: { color: colors.error, marginHorizontal: spacing.lg, marginBottom: spacing.sm },
-  loader: { marginTop: spacing.xl },
-  list: { flex: 1, paddingHorizontal: spacing.lg },
+  state: { flex: 0, paddingVertical: spacing.xl },
+  list: { flexGrow: 0, flexShrink: 1 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: spacing.lg,
+    gap: spacing.md,
+    minHeight: 56,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.xl,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
+    borderBottomColor: colors.borderInput,
   },
-  rowTitle: { flex: 1, fontSize: fontSizes.base, fontFamily: fontFamilies.interSemiBold, color: colors.textPrimary },
-  chevron: { fontSize: 22, color: colors.textMuted },
-  newBlock: { marginTop: spacing.xl, marginBottom: spacing['2xl'] },
+  rowTitle: {
+    flex: 1,
+    fontFamily: fontFamilies.frauncesRegular,
+    fontSize: fontSizes.lg,
+    lineHeight: 23,
+    color: colors.textPrimary,
+  },
+  errorNotice: { marginHorizontal: spacing.xl, marginTop: spacing.md },
+  newBlock: {
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.base,
+  },
   newLabel: {
-    fontSize: fontSizes.meta,
-    fontFamily: fontFamilies.interSemiBold,
-    color: colors.textSecondary,
     marginBottom: spacing.sm,
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.meta,
+    letterSpacing: 1.2,
     textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    color: colors.textSecondary,
   },
   input: {
+    minHeight: 48,
     paddingHorizontal: spacing.base,
-    paddingVertical: 12,
-    borderRadius: borderRadius.md,
+    paddingVertical: spacing.md,
+    marginBottom: spacing.md,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderInput,
+    backgroundColor: colors.backgroundElevated,
     fontSize: fontSizes.base,
     fontFamily: fontFamilies.inter,
     color: colors.textPrimary,
-    backgroundColor: colors.backgroundElevated,
-    marginBottom: spacing.base,
   },
+  inputFocused: { borderColor: colors.textPrimary },
   createBtn: {
-    backgroundColor: colors.backgroundDark,
-    paddingVertical: 14,
-    borderRadius: 999,
+    minHeight: 48,
     alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.browseAccent,
   },
-  createBtnDisabled: { opacity: 0.6 },
-  createBtnText: { color: colors.textOnDark, fontFamily: fontFamilies.interSemiBold, fontSize: fontSizes.base },
+  createBtnText: {
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.xs,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    color: colors.textOnDark,
+  },
 })

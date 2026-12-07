@@ -19,6 +19,6 @@ export default function VenueEditorialSummary({ venue }) {
 }
 
 const styles = StyleSheet.create({
-  container: { paddingHorizontal: spacing.base, paddingVertical: spacing.md },
-  text: { fontSize: fontSizes.sm, fontFamily: fontFamilies.frauncesItalic, color: colors.textSecondary, lineHeight: 22 },
+  container: { paddingHorizontal: spacing.xl, paddingVertical: spacing.md },
+  text: { fontSize: fontSizes.base, fontFamily: fontFamilies.frauncesItalic, color: colors.textSecondary, lineHeight: 24 },
 })

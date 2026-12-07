@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { View, Text, ScrollView, StyleSheet, Pressable, ActivityIndicator } from 'react-native'
+import { View, Text, StyleSheet, Animated } from 'react-native'
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { supabase } from '../lib/supabase'
@@ -19,9 +19,20 @@ import PoweredByGoogle from '../components/PoweredByGoogle'
 import VenueTemporarilyClosedBanner from '../components/VenueProfile/VenueTemporarilyClosedBanner'
 import VenueDmShareModal from '../components/VenueProfile/VenueDmShareModal'
 import { isVenueTemporarilyClosed } from '../utils/venueProfileUtils'
-import { X } from 'lucide-react-native'
+import { X, Share as ShareIcon, MapPinOff } from 'lucide-react-native'
 import { LIST_BUILDER_ORIGIN_VENUE_PROFILE_ADD_TO_LIST } from '../constants/listBuilderOrigin'
-import { colors, fontSizes, fontFamilies, spacing, iconSizes } from '../theme'
+import { colors, fontFamilies, spacing, iconSizes } from '../theme'
+import { pressScale } from '../theme/motion'
+import PressableScale from '../components/ui/PressableScale'
+import FadeInView from '../components/ui/FadeInView'
+import { SkeletonBlock } from '../components/ui/Skeleton'
+import { EmptyState } from '../components/ui/StateViews'
+import { shareVenue } from '../utils/venueShare'
+
+// The photograph at the top of the page (VenueHeroGallery) and the bar that takes its place once
+// the page has been scrolled past it.
+const HERO_HEIGHT = 280
+const TOP_BAR_HEIGHT = 56
 
 const REVIEWS_PAGE_SIZE = 15
 
@@ -69,6 +80,7 @@ export default function VenueProfileScreen() {
   const [addToListVenue, setAddToListVenue] = useState(null)
   const [photoViewerIndex, setPhotoViewerIndex] = useState(null)
   const [showDmShareModal, setShowDmShareModal] = useState(false)
+  const scrollY = useRef(new Animated.Value(0)).current
 
   useEffect(() => {
     if (!venueId) return
@@ -252,30 +264,49 @@ export default function VenueProfileScreen() {
     navigation.navigate('FriendProfile', { userId: uid })
   }
 
+  const closeButton = (
+    <PressableScale
+      style={[styles.floatBtn, styles.closeBtn, { top: insets.top + 8 }]}
+      scaleTo={pressScale.icon}
+      dimTo={0.8}
+      onPress={() => navigation.goBack()}
+      accessibilityRole="button"
+      accessibilityLabel="Close"
+    >
+      <X size={iconSizes.header} color={colors.textPrimary} strokeWidth={1.75} />
+    </PressableScale>
+  )
+
   if (!venueId) {
     return (
       <View style={styles.container}>
-        <Text style={styles.error}>No venue specified</Text>
+        <EmptyState icon={MapPinOff} title="No venue specified" actionLabel="Go back" onAction={() => navigation.goBack()} />
       </View>
     )
   }
 
   if (loading && !venue) {
+    // The shape of the page while it loads, so the venue arrives into place instead of replacing
+    // a spinner.
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={colors.accent} />
-        <Text style={styles.loadingText}>Loading venue...</Text>
+      <View style={styles.container} accessibilityRole="progressbar" accessibilityLabel="Loading venue">
+        <SkeletonBlock style={styles.skeletonHero} />
+        <View style={styles.skeletonBody}>
+          <SkeletonBlock style={styles.skeletonTitle} />
+          <SkeletonBlock style={styles.skeletonMeta} />
+          <SkeletonBlock style={styles.skeletonLine} />
+          <SkeletonBlock style={styles.skeletonLine} />
+          <SkeletonBlock style={[styles.skeletonLine, styles.skeletonLineShort]} />
+        </View>
+        {closeButton}
       </View>
     )
   }
 
   if (!venue && !loading) {
     return (
-      <View style={styles.center}>
-        <Text style={styles.error}>Venue not found</Text>
-        <Pressable style={styles.btn} onPress={() => navigation.goBack()}>
-          <Text style={styles.btnText}>Go back</Text>
-        </Pressable>
+      <View style={styles.container}>
+        <EmptyState icon={MapPinOff} title="Venue not found" actionLabel="Go back" onAction={() => navigation.goBack()} />
       </View>
     )
   }
@@ -289,23 +320,23 @@ export default function VenueProfileScreen() {
 
   return (
     <View style={styles.container}>
-      <ScrollView
+      <Animated.ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         nestedScrollEnabled
+        scrollEventThrottle={16}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
       >
-        <Pressable style={[styles.closeBtn, { top: insets.top + 12 }]} onPress={() => navigation.goBack()}>
-          <X size={iconSizes.header} color={colors.textPrimary} strokeWidth={2} />
-        </Pressable>
-
         <VenueHeroGallery
           photos={photos}
           onPhotoClick={(i) => setPhotoViewerIndex(i)}
           venueName={venue.name}
           venueId={venue.venue_id}
-          controlsTop={insets.top + 12}
+          controlsTop={insets.top + 8}
+          showShareButton={false}
         />
+        <FadeInView>
 
         {isVenueTemporarilyClosed(venue) ? <VenueTemporarilyClosedBanner /> : null}
 
@@ -340,8 +371,44 @@ export default function VenueProfileScreen() {
         {/* Attribution belongs to the venue data that genuinely comes from the Places API --
             photo, rating, editorial summary, hours, price level -- not to the review list, where
             most rows are scraped rather than API-sourced. */}
-        <PoweredByGoogle style={{ paddingHorizontal: 20, paddingBottom: 12 }} />
-      </ScrollView>
+        <PoweredByGoogle style={{ paddingHorizontal: spacing.xl, paddingBottom: spacing.md }} />
+        </FadeInView>
+      </Animated.ScrollView>
+
+      {/* Once the photograph has scrolled away, a plain bar with the venue's name takes the top of
+          the screen, so the page never runs under the clock and the buttons always have a ground. */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.topBar,
+          {
+            height: insets.top + TOP_BAR_HEIGHT,
+            paddingTop: insets.top,
+            opacity: scrollY.interpolate({
+              inputRange: [HERO_HEIGHT - insets.top - TOP_BAR_HEIGHT - 48, HERO_HEIGHT - insets.top - TOP_BAR_HEIGHT],
+              outputRange: [0, 1],
+              extrapolate: 'clamp',
+            }),
+          },
+        ]}
+      >
+        <Text style={styles.topBarTitle} numberOfLines={1}>
+          {venue.name}
+        </Text>
+      </Animated.View>
+
+      {closeButton}
+      <PressableScale
+        style={[styles.floatBtn, styles.shareBtn, { top: insets.top + 8 }]}
+        scaleTo={pressScale.icon}
+        dimTo={0.8}
+        haptic="tap"
+        onPress={() => shareVenue({ venueId: venue.venue_id, venueName: venue.name })}
+        accessibilityRole="button"
+        accessibilityLabel="Share venue"
+      >
+        <ShareIcon size={iconSizes.button} color={colors.textPrimary} strokeWidth={1.75} />
+      </PressableScale>
 
       {photoViewerIndex != null && photos.length > 0 ? (
         <VenuePhotoViewer
@@ -382,30 +449,47 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.backgroundCanvas },
   scroll: { flex: 1 },
   scrollContent: { paddingBottom: spacing['3xl'] },
-  closeBtn: {
+  // The two round buttons that stay at the top of the page: close, and share.
+  floatBtn: {
     position: 'absolute',
-    left: spacing.base,
     zIndex: 10,
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.95)',
+    backgroundColor: 'rgba(255,255,255,0.96)',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 4,
+    shadowRadius: 6,
+    elevation: 3,
   },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.xl },
-  loadingText: { marginTop: spacing.md, fontSize: fontSizes.sm, color: colors.textMuted },
-  error: { fontSize: fontSizes.base, color: colors.textSecondary, marginBottom: spacing.lg },
-  btn: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderRadius: 8,
-    backgroundColor: colors.accent,
+  closeBtn: { left: spacing.base },
+  shareBtn: { right: spacing.base },
+  topBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 64,
+    backgroundColor: colors.backgroundCanvas,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
-  btnText: { fontSize: fontSizes.base, color: colors.textOnDark, fontWeight: '600' },
+  topBarTitle: {
+    fontFamily: fontFamilies.frauncesSemiBold,
+    fontSize: 17,
+    lineHeight: 22,
+    color: colors.textPrimary,
+  },
+  skeletonHero: { height: HERO_HEIGHT, borderRadius: 0 },
+  skeletonBody: { paddingHorizontal: spacing.xl, paddingTop: spacing.lg },
+  skeletonTitle: { height: 34, width: '68%', marginBottom: spacing.md },
+  skeletonMeta: { height: 10, width: '46%', marginBottom: spacing.xl },
+  skeletonLine: { height: 14, marginBottom: 14 },
+  skeletonLineShort: { width: '58%' },
 })

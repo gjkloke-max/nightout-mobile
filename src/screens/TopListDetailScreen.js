@@ -1,15 +1,22 @@
-import { useState, useEffect, useLayoutEffect, useCallback } from 'react'
-import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, Image } from 'react-native'
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
+import { View, Text, StyleSheet, Animated } from 'react-native'
 import { useRoute, useNavigation } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ChevronLeft, MapPin, Share2 } from 'lucide-react-native'
+import { ChevronLeft, Share2 } from 'lucide-react-native'
 import { getPublishedTopListWithVenues } from '../services/adminTopLists'
 import { deriveBrowseTagPair } from '../utils/browseVenueTags'
 import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 import { shareTopList } from '../utils/listShare'
-import { colors, fontSizes, fontFamilies, spacing, borderRadius } from '../theme'
+import { colors, fontFamilies, fontSizes, spacing } from '../theme'
+import { pressScale } from '../theme/motion'
+import PressableScale from '../components/ui/PressableScale'
+import FadeImage from '../components/ui/FadeImage'
+import FadeInView from '../components/ui/FadeInView'
+import VenueRow from '../components/ui/VenueRow'
+import { SkeletonBlock, VenueListSkeleton } from '../components/ui/Skeleton'
+import { EmptyState } from '../components/ui/StateViews'
 
-/** Content height reserved below safe area so the hero sits under the icon row (not under the frosted bar) */
+/** Height of the row that holds the back button, below the status bar. */
 const LIST_HEADER_ROW_HEIGHT = 52
 
 export default function TopListDetailScreen() {
@@ -20,6 +27,8 @@ export default function TopListDetailScreen() {
 
   const [list, setList] = useState(null)
   const [loading, setLoading] = useState(true)
+  // How far the list has scrolled: the header draws its rule only once something is under it.
+  const scrollY = useRef(new Animated.Value(0)).current
 
   useLayoutEffect(() => {
     navigation.setOptions({ headerShown: false })
@@ -44,29 +53,59 @@ export default function TopListDetailScreen() {
 
   const handleShare = () => shareTopList({ topListId, title: list?.title })
 
+  // A solid bar, in the layout rather than floating over it: nothing scrolls behind the status bar
+  // or the back button.
+  const topBar = (
+    <View style={[styles.topBar, { paddingTop: insets.top }]}>
+      <View style={styles.topBarRow}>
+        <PressableScale
+          style={styles.iconBtn}
+          scaleTo={pressScale.icon}
+          dimTo={0.6}
+          onPress={() => navigation.goBack()}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+        >
+          <ChevronLeft size={24} color={colors.textPrimary} strokeWidth={1.75} />
+        </PressableScale>
+      </View>
+      <Animated.View
+        style={[
+          styles.topBarRule,
+          { opacity: scrollY.interpolate({ inputRange: [0, 12], outputRange: [0, 1], extrapolate: 'clamp' }) },
+        ]}
+      />
+    </View>
+  )
+
   if (!topListId) {
     return (
-      <View style={styles.center}>
-        <Text style={styles.error}>No list specified</Text>
+      <View style={styles.screen}>
+        {topBar}
+        <EmptyState title="No list specified" />
       </View>
     )
   }
 
   if (loading && !list) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={colors.browseAccent} />
+      <View style={styles.screen}>
+        {topBar}
+        <View style={styles.loadingBody}>
+          <SkeletonBlock style={styles.heroSkeleton} />
+          <SkeletonBlock style={styles.titleSkeleton} />
+          <SkeletonBlock style={styles.metaSkeleton} />
+          <VenueListSkeleton count={4} imageWidth={84} imageHeight={96} />
+        </View>
       </View>
     )
   }
 
   if (!list) {
     return (
-      <View style={styles.center}>
-        <Text style={styles.error}>List not found</Text>
-        <Pressable style={styles.backBtn} onPress={() => navigation.goBack()}>
-          <Text style={styles.backBtnText}>Go back</Text>
-        </Pressable>
+      <View style={styles.screen}>
+        {topBar}
+        <EmptyState title="List not found" actionLabel="Go back" onAction={() => navigation.goBack()} />
       </View>
     )
   }
@@ -77,279 +116,150 @@ export default function TopListDetailScreen() {
 
   return (
     <View style={styles.screen}>
-      <ScrollView
+      {topBar}
+      <Animated.ScrollView
         style={styles.scroll}
-        contentContainerStyle={[
-          styles.scrollContent,
-          {
-            paddingTop: insets.top + LIST_HEADER_ROW_HEIGHT,
-            paddingBottom: insets.bottom + 88,
-          },
-        ]}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + spacing['3xl'] }]}
         showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
       >
-        <View style={styles.heroWrap}>
-          <View style={styles.heroInner}>
-            {heroPhotos.length === 0 && <View style={styles.heroEmpty} />}
-            {heroPhotos.length === 1 && (
-              <Image source={{ uri: heroPhotos[0] }} style={styles.heroOne} resizeMode="cover" />
-            )}
-            {heroPhotos.length >= 2 && (
-              <View style={styles.heroSplit}>
-                <Image source={{ uri: heroPhotos[0] }} style={styles.heroMain} resizeMode="cover" />
-                <View style={styles.heroStack}>
-                  <Image source={{ uri: heroPhotos[1] }} style={styles.heroSmall} resizeMode="cover" />
-                  {heroPhotos[2] ? <Image source={{ uri: heroPhotos[2] }} style={styles.heroSmall} resizeMode="cover" /> : null}
-                </View>
+        <FadeInView>
+          {heroPhotos.length >= 2 ? (
+            <View style={styles.heroSplit}>
+              <FadeImage uri={heroPhotos[0]} style={styles.heroMain} iconSize={28} />
+              <View style={styles.heroStack}>
+                <FadeImage uri={heroPhotos[1]} style={styles.heroSmall} />
+                {heroPhotos[2] ? <FadeImage uri={heroPhotos[2]} style={styles.heroSmall} /> : null}
               </View>
-            )}
+            </View>
+          ) : (
+            <FadeImage uri={heroPhotos[0]} style={styles.heroOne} iconSize={28} />
+          )}
+
+          <View style={styles.titleRow}>
+            <View style={styles.titleCol}>
+              <Text style={styles.title} accessibilityRole="header">
+                {list.title}
+              </Text>
+              <Text style={styles.meta}>{metaLine}</Text>
+              {list.subtitle ? <Text style={styles.creator}>{list.subtitle}</Text> : null}
+            </View>
+            <PressableScale
+              style={styles.shareBtn}
+              scaleTo={pressScale.icon}
+              haptic="tap"
+              onPress={handleShare}
+              accessibilityRole="button"
+              accessibilityLabel="Share list"
+            >
+              <Share2 size={20} color={colors.textPrimary} strokeWidth={1.75} />
+            </PressableScale>
           </View>
-        </View>
 
-        <View style={styles.body}>
-          <Text style={styles.title}>{list.title}</Text>
-          <Text style={styles.meta}>{metaLine}</Text>
-          {list.subtitle ? <Text style={styles.creator}>{list.subtitle}</Text> : null}
-
-          <View style={styles.actions}>
-            <Pressable style={styles.shareCircle} onPress={handleShare} accessibilityLabel="Share list">
-              <Share2 size={22} color={colors.textPrimary} strokeWidth={1.75} />
-            </Pressable>
+          <View style={styles.sectionHead}>
+            <Text style={styles.sectionTitle}>Places in this list</Text>
           </View>
-
-          <Text style={styles.sectionTitle}>Places in this list</Text>
 
           {!venues.length ? (
-            <View style={styles.empty}>
-              <Text style={styles.emptyText}>No places yet.</Text>
-            </View>
+            <EmptyState title="No places yet." style={styles.emptyPlaces} />
           ) : (
             venues.map((v, index) => {
               const tags = deriveBrowseTagPair(v)
               const rating = v.rating10 != null && v.rating10 !== '' ? Number(v.rating10).toFixed(1) : null
-              const neighborhood = venueNeighborhoodLabel(v).toUpperCase() || (v.city || '').trim()
-              const badgeAlt = index % 2 === 1
+              const neighborhood = venueNeighborhoodLabel(v) || (v.city || '').trim()
               return (
-                <View key={v.venue_id} style={styles.card}>
-                  <Text style={styles.rank}>{index + 1}</Text>
-                  <Pressable onPress={() => handleVenuePress(v)}>
-                    {v.primary_photo_url ? (
-                      <Image source={{ uri: v.primary_photo_url }} style={styles.thumb} resizeMode="cover" />
-                    ) : (
-                      <View style={[styles.thumb, styles.thumbPh]} />
-                    )}
-                  </Pressable>
-                  <View style={styles.cardMain}>
-                    <Pressable onPress={() => handleVenuePress(v)}>
-                      <Text style={styles.cardName} numberOfLines={2}>
-                        {v.name || 'Venue'}
-                      </Text>
-                    </Pressable>
-                    <View style={styles.cardRow}>
-                      {neighborhood ? (
-                        <View style={styles.locRow}>
-                          <MapPin size={12} color={colors.textSecondary} strokeWidth={1.5} />
-                          <Text style={styles.locText} numberOfLines={1}>
-                            {neighborhood}
-                          </Text>
-                        </View>
-                      ) : null}
-                      {neighborhood && rating ? <Text style={styles.dot}>•</Text> : null}
-                      {rating ? (
-                        <View style={[styles.badge, badgeAlt && styles.badgeAlt]}>
-                          <Text style={styles.badgeText}>{rating}</Text>
-                        </View>
-                      ) : null}
-                    </View>
-                    <View style={styles.tags}>
-                      <Text style={styles.tag}>{String(tags.primary || '').toUpperCase()}</Text>
-                      {tags.secondary && tags.secondary !== tags.primary ? (
-                        <Text style={styles.tag}>{String(tags.secondary || '').toUpperCase()}</Text>
-                      ) : null}
-                    </View>
-                  </View>
-                </View>
+                <VenueRow
+                  key={v.venue_id}
+                  size="standard"
+                  rank={index + 1}
+                  name={v.name || 'Venue'}
+                  photoUrl={v.primary_photo_url}
+                  rating={rating}
+                  neighborhood={neighborhood}
+                  tags={[tags.primary, tags.secondary]}
+                  onPress={() => handleVenuePress(v)}
+                />
               )
             })
           )}
-        </View>
-      </ScrollView>
-
-      {/* Frosted overlay header */}
-      <View style={[styles.topBar, { paddingTop: insets.top }]}>
-        <Pressable style={styles.iconBtn} onPress={() => navigation.goBack()} accessibilityLabel="Back">
-          <ChevronLeft size={24} color={colors.textPrimary} strokeWidth={2} />
-        </Pressable>
-        <View style={styles.iconBtn} />
-      </View>
+        </FadeInView>
+      </Animated.ScrollView>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
+  screen: { flex: 1, backgroundColor: colors.backgroundCanvas },
   scroll: { flex: 1 },
-  scrollContent: { paddingTop: 0 },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background },
-  error: { fontSize: fontSizes.base, color: colors.textMuted, marginBottom: spacing.lg },
-  backBtn: { padding: spacing.base },
-  backBtnText: { color: colors.link },
-  heroWrap: { paddingHorizontal: spacing.lg, paddingTop: 0 },
-  heroInner: { marginTop: 0 },
-  heroEmpty: {
-    height: 200,
-    backgroundColor: colors.backgroundMuted,
-    borderRadius: borderRadius.lg,
-  },
-  heroOne: {
-    width: '100%',
-    height: 240,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.backgroundMuted,
-  },
-  heroSplit: {
+  scrollContent: { paddingHorizontal: spacing.xl, paddingTop: spacing.xs },
+  topBar: { backgroundColor: colors.backgroundCanvas },
+  topBarRow: {
+    height: LIST_HEADER_ROW_HEIGHT,
     flexDirection: 'row',
-    gap: spacing.sm,
-    height: 288,
-    borderRadius: borderRadius.lg,
-    overflow: 'hidden',
-    padding: 9,
-    backgroundColor: colors.backgroundElevated,
-    borderWidth: 1,
-    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    // The 24 pt chevron sits in a 44 pt target; this lines its edge up with the page margin.
+    paddingHorizontal: spacing.xl - 10,
   },
-  heroMain: { flex: 1, borderRadius: borderRadius.md, backgroundColor: colors.backgroundMuted },
-  heroStack: { width: 112, gap: spacing.sm },
-  heroSmall: { flex: 1, borderRadius: borderRadius.md, backgroundColor: colors.backgroundMuted },
-  body: { paddingHorizontal: spacing.lg, marginTop: spacing.sm },
+  topBarRule: { height: StyleSheet.hairlineWidth, backgroundColor: colors.borderInput },
+  iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  loadingBody: { flex: 1, paddingHorizontal: spacing.xl, paddingTop: spacing.xs },
+  heroSkeleton: { width: '100%', aspectRatio: 3 / 2 },
+  titleSkeleton: { height: 28, width: '70%', marginTop: spacing.lg },
+  metaSkeleton: { height: 10, width: 84, marginTop: spacing.md, marginBottom: spacing.xl },
+  heroOne: { width: '100%', aspectRatio: 3 / 2 },
+  // Three photographs as one block: a large one and two stacked, with a thin gap between them.
+  heroSplit: { flexDirection: 'row', width: '100%', aspectRatio: 3 / 2, gap: 2 },
+  heroMain: { flex: 2 },
+  heroStack: { flex: 1, gap: 2 },
+  heroSmall: { flex: 1 },
+  titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.base, marginTop: spacing.lg },
+  titleCol: { flex: 1, minWidth: 0 },
   title: {
+    fontFamily: fontFamilies.frauncesRegular,
     fontSize: 30,
     lineHeight: 36,
-    fontFamily: fontFamilies.interBold,
+    letterSpacing: -0.4,
     color: colors.textPrimary,
-    letterSpacing: -0.3,
   },
   meta: {
     marginTop: spacing.sm,
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.inter,
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.meta,
+    lineHeight: 16,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
     color: colors.textSecondary,
   },
   creator: {
     marginTop: 6,
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.inter,
+    fontFamily: fontFamilies.frauncesItalic,
+    fontSize: 15,
+    lineHeight: 20,
     color: colors.textSecondary,
   },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.lg },
-  shareCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.backgroundElevated,
+  shareBtn: {
+    width: 44,
+    height: 44,
+    marginTop: 2,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderInput,
   },
-  sectionTitle: {
+  sectionHead: {
     marginTop: spacing.xl,
-    marginBottom: spacing.base,
-    fontSize: fontSizes.lg,
-    fontFamily: fontFamilies.interSemiBold,
-    color: colors.textPrimary,
-  },
-  empty: { alignItems: 'center', paddingVertical: spacing['2xl'] },
-  emptyText: { color: colors.textSecondary, marginBottom: spacing.base },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.base,
-    marginBottom: spacing.md,
-    padding: spacing.md,
-    backgroundColor: colors.backgroundElevated,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: colors.surface,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  rank: {
-    width: 28,
-    textAlign: 'center',
-    fontSize: fontSizes.lg,
-    fontFamily: fontFamilies.interBold,
-    color: colors.textTag,
-    paddingTop: 10,
-  },
-  thumb: {
-    width: 80,
-    height: 80,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.backgroundMuted,
-  },
-  thumbPh: { backgroundColor: colors.backgroundMuted },
-  cardMain: { flex: 1, minWidth: 0 },
-  cardName: {
-    fontSize: fontSizes.lg,
-    fontFamily: fontFamilies.interSemiBold,
-    color: colors.textPrimary,
-  },
-  cardRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm, marginTop: 4 },
-  locRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  locText: { fontSize: fontSizes.xs, fontFamily: fontFamilies.inter, color: colors.textSecondary, maxWidth: 160 },
-  dot: { color: colors.textSecondary, fontSize: fontSizes.xs },
-  badge: {
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 6,
-    backgroundColor: '#a01b4d',
-    borderWidth: 1,
-    borderColor: colors.browseAccentBorder,
-  },
-  badgeAlt: {
-    backgroundColor: colors.browseAccentAlt,
-    borderColor: '#9f1239',
-  },
-  badgeText: {
-    fontSize: fontSizes.meta,
-    fontFamily: fontFamilies.frauncesSemiBold,
-    color: colors.textOnDark,
-  },
-  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
-  tag: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-    backgroundColor: colors.surfaceLight,
-    fontSize: fontSizes.micro,
-    fontFamily: fontFamilies.interMedium,
-    letterSpacing: 0.5,
-    color: colors.textSecondary,
-  },
-  topBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.sm,
     paddingBottom: spacing.sm,
-    backgroundColor: 'rgba(250, 250, 250, 0.92)',
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(228, 228, 231, 0.5)',
-    zIndex: 20,
+    borderBottomColor: colors.borderInput,
   },
-  iconBtn: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 20,
+  emptyPlaces: { flex: 0, paddingVertical: spacing['2xl'] },
+  sectionTitle: {
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.meta,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    color: colors.textSecondary,
   },
 })

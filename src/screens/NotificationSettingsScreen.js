@@ -5,9 +5,8 @@ import {
   StyleSheet,
   ScrollView,
   Switch,
-  ActivityIndicator,
   AppState,
-  Pressable,
+  Platform,
 } from 'react-native'
 import { useNavigation } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -22,6 +21,10 @@ import {
   getLastPushError,
 } from '../services/pushNotifications'
 import { colors, fontSizes, fontFamilies, spacing } from '../theme'
+import PressableScale from '../components/ui/PressableScale'
+import FadeInView from '../components/ui/FadeInView'
+import { ErrorNotice, LoadingState } from '../components/ui/StateViews'
+import { haptics } from '../utils/haptics'
 
 const CATEGORIES = [
   { key: 'follows', label: 'Follows' },
@@ -147,8 +150,8 @@ export default function NotificationSettingsScreen() {
 
   if (loading) {
     return (
-      <View style={[styles.center, { paddingTop: insets.top }]}>
-        <ActivityIndicator size="large" color={colors.profileAccent} />
+      <View style={styles.center}>
+        <LoadingState />
       </View>
     )
   }
@@ -158,77 +161,100 @@ export default function NotificationSettingsScreen() {
       style={styles.root}
       contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing['2xl'] }]}
     >
-      <Text style={styles.intro}>
-        Choose how you get notified for each category. In-app notifications appear in your feed; Mobile push
-        sends them to this phone.
-      </Text>
-      {pushState === 'undetermined' || pushState === 'denied' ? (
-        <View style={styles.pushBanner}>
-          <Text style={styles.pushBannerText}>
-            {pushState === 'denied'
-              ? "Notifications for Brio are turned off in your phone's settings, so Mobile push can't reach you."
-              : 'Push notifications are off on this phone.'}
-          </Text>
-          <Pressable
-            onPress={turnOnPush}
-            style={({ pressed }) => [styles.pushBannerButton, pressed && styles.pushBannerButtonPressed]}
-            accessibilityRole="button"
-          >
-            <Text style={styles.pushBannerButtonText}>
-              {pushState === 'denied' ? 'Open Settings' : 'Turn on'}
-            </Text>
-          </Pressable>
-        </View>
-      ) : null}
-      {pushState === 'granted' && pushError ? (
-        <Text style={styles.pushError}>
-          Push notifications couldn't be set up on this phone ({pushError}).
+      <FadeInView>
+        <Text style={styles.intro}>
+          Choose how you get notified for each category. In-app notifications appear in your feed; Mobile push
+          sends them to this phone.
         </Text>
-      ) : null}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      {saving ? (
-        <Text style={styles.saving}>Saving…</Text>
-      ) : null}
+        {pushState === 'undetermined' || pushState === 'denied' ? (
+          <View style={styles.pushBanner}>
+            <Text style={styles.pushBannerText}>
+              {pushState === 'denied'
+                ? "Notifications for Brio are turned off in your phone's settings, so Mobile push can't reach you."
+                : 'Push notifications are off on this phone.'}
+            </Text>
+            <PressableScale
+              onPress={turnOnPush}
+              haptic="tap"
+              style={styles.pushBannerButton}
+              accessibilityRole="button"
+            >
+              <Text style={styles.pushBannerButtonText}>
+                {pushState === 'denied' ? 'Open Settings' : 'Turn on'}
+              </Text>
+            </PressableScale>
+          </View>
+        ) : null}
+        {pushState === 'granted' && pushError ? (
+          <Text style={styles.pushError}>
+            Push notifications couldn't be set up on this phone ({pushError}).
+          </Text>
+        ) : null}
+        <ErrorNotice message={error} style={styles.error} />
 
-      {CATEGORIES.map(({ key, label }) => (
-        <View key={key} style={styles.section}>
-          <Text style={styles.sectionTitle}>{label}</Text>
-          {CHANNELS.map(({ key: chKey, label: chLabel }, i) => (
-            <View key={`${key}-${chKey}`} style={[styles.row, i > 0 && styles.rowDivider]}>
-              <Text style={styles.rowLabel}>{chLabel}</Text>
-              <Switch
-                value={!!settings[key]?.[chKey]}
-                onValueChange={(v) => updateChannel(key, chKey, v)}
-                trackColor={{ false: colors.border, true: 'rgba(157, 23, 77, 0.45)' }}
-                thumbColor={settings[key]?.[chKey] ? colors.profileAccent : colors.backgroundElevated}
-                ios_backgroundColor={colors.border}
-              />
-            </View>
-          ))}
+        {/* A line of fixed height, so the switches below do not jump each time one is saved. */}
+        <View style={styles.status} accessibilityLiveRegion="polite">
+          {saving ? <Text style={styles.saving}>Saving…</Text> : null}
         </View>
-      ))}
+
+        {CATEGORIES.map(({ key, label }) => (
+          <View key={key} style={styles.section}>
+            <Text style={styles.sectionTitle} accessibilityRole="header">
+              {label}
+            </Text>
+            {CHANNELS.map(({ key: chKey, label: chLabel }, i) => (
+              <View key={`${key}-${chKey}`} style={[styles.row, i === 0 && styles.rowFirst]}>
+                <Text style={styles.rowLabel}>{chLabel}</Text>
+                <Switch
+                  value={!!settings[key]?.[chKey]}
+                  onValueChange={(v) => {
+                    haptics.selection()
+                    updateChannel(key, chKey, v)
+                  }}
+                  trackColor={SWITCH_TRACK}
+                  thumbColor={
+                    Platform.OS === 'android'
+                      ? settings[key]?.[chKey]
+                        ? colors.browseAccent
+                        : colors.backgroundElevated
+                      : undefined
+                  }
+                  ios_backgroundColor={colors.border}
+                  accessibilityLabel={`${label}, ${chLabel}`}
+                />
+              </View>
+            ))}
+          </View>
+        ))}
+      </FadeInView>
     </ScrollView>
   )
 }
 
+// iOS draws a white thumb on a filled track; Android (Material) a coloured thumb on a paler track.
+const SWITCH_TRACK = {
+  false: colors.border,
+  true: Platform.OS === 'android' ? 'rgba(157, 23, 77, 0.45)' : colors.browseAccent,
+}
+
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.lg },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background },
+  root: { flex: 1, backgroundColor: colors.backgroundCanvas },
+  content: { paddingTop: spacing.lg },
+  center: { flex: 1, backgroundColor: colors.backgroundCanvas },
   intro: {
+    paddingHorizontal: spacing.xl,
     fontSize: fontSizes.sm,
     fontFamily: fontFamilies.inter,
     color: colors.textSecondary,
     lineHeight: 20,
-    marginBottom: spacing.lg,
   },
-  error: { fontSize: fontSizes.sm, color: colors.error, marginBottom: spacing.sm },
+  error: { marginHorizontal: spacing.xl, marginTop: spacing.base },
   pushBanner: {
-    marginBottom: spacing.lg,
+    marginHorizontal: spacing.xl,
+    marginTop: spacing.base,
     backgroundColor: colors.backgroundElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.profileAccent,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.browseAccent,
     padding: spacing.base,
   },
   pushBannerText: {
@@ -240,53 +266,71 @@ const styles = StyleSheet.create({
   },
   pushBannerButton: {
     alignSelf: 'flex-start',
-    backgroundColor: colors.profileAccent,
-    borderRadius: 8,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.base,
+    minHeight: 44,
+    paddingHorizontal: spacing.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.browseAccent,
   },
   pushError: {
+    paddingHorizontal: spacing.xl,
+    marginTop: spacing.base,
     fontSize: fontSizes.xs,
     fontFamily: fontFamilies.inter,
-    color: colors.textMuted,
+    color: colors.textSecondary,
     lineHeight: 18,
-    marginBottom: spacing.lg,
   },
-  pushBannerButtonPressed: { backgroundColor: colors.profileAccentPressed },
   pushBannerButtonText: {
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.interSemiBold,
-    color: '#FFFFFF',
+    fontSize: fontSizes.meta,
+    fontFamily: fontFamilies.interBold,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    color: colors.textOnDark,
   },
-  saving: { fontSize: fontSizes.xs, color: colors.textMuted, marginBottom: spacing.sm },
+  status: {
+    height: spacing.xl,
+    paddingHorizontal: spacing.xl,
+    justifyContent: 'center',
+  },
+  saving: {
+    fontSize: fontSizes.xs,
+    lineHeight: 16,
+    fontFamily: fontFamilies.inter,
+    color: colors.textSecondary,
+  },
+  // One category: its name as a label, then a white band of switches, as in Settings.
   section: {
     marginBottom: spacing.xl,
-    backgroundColor: colors.backgroundElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-    padding: spacing.base,
   },
   sectionTitle: {
-    fontSize: fontSizes.base,
-    fontFamily: fontFamilies.frauncesSemiBold,
-    color: colors.textPrimary,
-    marginBottom: spacing.md,
+    paddingHorizontal: spacing.xl,
+    marginBottom: spacing.sm,
+    fontSize: fontSizes.meta,
+    fontFamily: fontFamilies.interBold,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    color: colors.textSecondary,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    minHeight: 52,
+    paddingHorizontal: spacing.xl,
     paddingVertical: spacing.sm,
+    backgroundColor: colors.backgroundElevated,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
   },
-  rowDivider: {
-    borderTopWidth: 1,
-    borderTopColor: colors.borderLight,
+  rowFirst: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
   },
   rowLabel: {
     flex: 1,
     fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.inter,
+    lineHeight: 20,
+    fontFamily: fontFamilies.interMedium,
     color: colors.textPrimary,
     marginRight: spacing.md,
   },

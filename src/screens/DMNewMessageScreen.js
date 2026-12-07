@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   FlatList,
-  TouchableOpacity,
   Image,
   TextInput,
   ActivityIndicator,
@@ -16,7 +15,10 @@ import { useAuth } from '../contexts/AuthContext'
 import { useDebounce } from '../hooks/useDebounce'
 import { searchUsers } from '../services/userSearch'
 import { listSuggestedDmUsers, getOrCreateDirectConversation, displayNameFromProfile } from '../services/messaging'
-import { colors, fontFamilies, fontSizes, fontWeights, spacing, textStyles } from '../theme'
+import { colors, fontFamilies, fontSizes, spacing } from '../theme'
+import { pressScale } from '../theme/motion'
+import PressableScale from '../components/ui/PressableScale'
+import { LoadingState, EmptyState } from '../components/ui/StateViews'
 
 export default function DMNewMessageScreen() {
   const navigation = useNavigation()
@@ -28,6 +30,7 @@ export default function DMNewMessageScreen() {
   const [loadingSuggested, setLoadingSuggested] = useState(true)
   const [searchLoading, setSearchLoading] = useState(false)
   const [opening, setOpening] = useState(null)
+  const [searchFocused, setSearchFocused] = useState(false)
 
   const debouncedQuery = useDebounce(query.trim(), 300)
   const isSearching = debouncedQuery.length >= 2
@@ -90,34 +93,52 @@ export default function DMNewMessageScreen() {
       .slice(0, 2)
       .toUpperCase()
     return (
-      <TouchableOpacity
+      <PressableScale
         style={styles.row}
+        scaleTo={pressScale.card}
+        dimTo={0.9}
         disabled={opening === p.id}
         onPress={() => openThread(p.id)}
-        activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel={`Message ${name}`}
+        accessibilityState={{ busy: opening === p.id }}
       >
         <View style={styles.avatar}>
           {p.avatar_url ? <Image source={{ uri: p.avatar_url }} style={styles.avatarImg} /> : <Text style={styles.avatarText}>{initials}</Text>}
         </View>
-        <Text style={styles.name}>{name}</Text>
-      </TouchableOpacity>
+        <View style={styles.rowMain}>
+          <Text style={styles.name} numberOfLines={1}>
+            {name}
+          </Text>
+          {opening === p.id ? <ActivityIndicator size="small" color={colors.browseAccent} /> : null}
+        </View>
+      </PressableScale>
     )
   }
 
-  const listHeader = showSuggested ? <Text style={[textStyles.sectionLabel, styles.sectionLabelPad]}>Suggested</Text> : null
+  const listHeader = showSuggested ? <Text style={styles.sectionLabel}>Suggested</Text> : null
 
   return (
     <View style={[styles.container, { paddingTop: Math.max(spacing.lg, insets.top) }]}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.headerBtn} hitSlop={12} accessibilityLabel="Back">
-          <ChevronLeft size={24} color={colors.textPrimary} strokeWidth={2} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>New message</Text>
-        <View style={{ width: 36 }} />
+        <PressableScale
+          onPress={() => navigation.goBack()}
+          style={styles.headerBtn}
+          scaleTo={pressScale.icon}
+          dimTo={0.6}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+        >
+          <ChevronLeft size={24} color={colors.textPrimary} strokeWidth={1.75} />
+        </PressableScale>
+        <Text style={styles.headerTitle} accessibilityRole="header">
+          New message
+        </Text>
+        <View style={styles.headerBtn} />
       </View>
 
       <View style={styles.searchSection}>
-        <View style={styles.searchRow}>
+        <View style={[styles.searchRow, searchFocused && styles.searchRowFocused]}>
           <Search size={18} color={colors.borderInput} strokeWidth={2} />
           <TextInput
             style={styles.searchInput}
@@ -127,31 +148,34 @@ export default function DMNewMessageScreen() {
             placeholderTextColor={colors.textTag}
             autoCorrect={false}
             autoCapitalize="none"
+            returnKeyType="search"
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
+            accessibilityLabel="Search people"
           />
         </View>
       </View>
 
+      {/* The states sit at the top of the space under the search line, so the keyboard does not
+          cover them. */}
       {loadingSuggested && !isSearching ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.browseAccent} />
-          <Text style={styles.muted}>Loading…</Text>
-        </View>
+        <LoadingState style={styles.state} />
       ) : searchLoading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.browseAccent} />
-          <Text style={styles.muted}>Searching…</Text>
-        </View>
+        <LoadingState label="Searching…" style={styles.state} />
       ) : emptySearch ? (
-        <Text style={styles.empty}>No users found.</Text>
+        <EmptyState icon={Search} title="No users found." style={styles.state} />
       ) : emptySuggested ? (
-        <Text style={styles.empty}>Follow people to see them here, or search by name.</Text>
+        <EmptyState message="Follow people to see them here, or search by name." style={styles.state} />
       ) : (
         <FlatList
           data={list}
           keyExtractor={(u) => u.id}
           renderItem={renderItem}
           ListHeaderComponent={listHeader}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={{ paddingBottom: insets.bottom + spacing['3xl'] }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          showsVerticalScrollIndicator={false}
         />
       )}
     </View>
@@ -164,84 +188,92 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.xl,
-    paddingVertical: 16,
-    backgroundColor: colors.backgroundElevated,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    minHeight: 56,
+    // The chevron sits in a 44 pt target; this lines its edge up with the page margin.
+    paddingHorizontal: spacing.xl - 11,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
-  headerBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  headerBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   headerTitle: {
     flex: 1,
     textAlign: 'center',
-    fontFamily: fontFamilies.frauncesRegular,
-    fontSize: 24,
-    lineHeight: 32,
+    fontFamily: fontFamilies.frauncesSemiBold,
+    fontSize: fontSizes['2xl'],
+    lineHeight: 28,
     color: colors.textPrimary,
   },
   searchSection: {
     paddingHorizontal: spacing.xl,
-    paddingTop: 16,
-    paddingBottom: 8,
-    backgroundColor: colors.backgroundCanvas,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
   },
+  // Same search line as Browse: an icon, the words, a rule underneath.
   searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    paddingVertical: 10,
-    paddingBottom: 12,
-    borderBottomWidth: 2,
+    gap: spacing.md,
+    minHeight: 48,
+    borderBottomWidth: 1,
     borderBottomColor: colors.borderInput,
   },
+  searchRowFocused: { borderBottomColor: colors.textPrimary },
   searchInput: {
     flex: 1,
-    fontFamily: fontFamilies.interMedium,
-    fontSize: fontSizes.sm,
-    color: colors.textPrimary,
+    minHeight: 44,
     paddingVertical: 0,
+    fontFamily: fontFamilies.inter,
+    fontSize: fontSizes.base,
+    color: colors.textPrimary,
   },
-  sectionLabelPad: {
+  state: { justifyContent: 'flex-start', paddingTop: spacing['3xl'] },
+  sectionLabel: {
     marginHorizontal: spacing.xl,
-    marginBottom: 8,
-    marginTop: 4,
+    marginTop: spacing.md,
+    marginBottom: spacing.xs,
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.meta,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    color: colors.textSecondary,
   },
-  listContent: { paddingBottom: spacing['3xl'] },
+  // One person: a flat row on the page, with a hairline under the name.
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: 14,
-    backgroundColor: colors.backgroundElevated,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.backgroundMuted,
+    gap: spacing.base,
+    paddingLeft: spacing.xl,
   },
   avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: colors.border,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderInput,
     overflow: 'hidden',
     backgroundColor: colors.backgroundMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarImg: { width: '100%', height: '100%' },
-  avatarText: { fontSize: fontSizes.sm, fontWeight: fontWeights.semibold, color: colors.textSecondary },
+  avatarText: { fontFamily: fontFamilies.interSemiBold, fontSize: fontSizes.sm, color: colors.textSecondary },
+  rowMain: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 68,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingRight: spacing.xl,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
+  },
   name: {
+    flex: 1,
     fontFamily: fontFamilies.frauncesRegular,
-    fontSize: fontSizes.base,
-    lineHeight: 24,
+    fontSize: fontSizes.lg,
+    lineHeight: 23,
     color: colors.textPrimary,
   },
-  empty: {
-    padding: spacing.xl,
-    textAlign: 'center',
-    color: colors.textSecondary,
-    fontSize: fontSizes.sm,
-  },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 8 },
-  muted: { fontSize: fontSizes.sm, color: colors.textMuted },
 })

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Platform, View, Text, StyleSheet } from 'react-native'
 import MapView, { Marker } from 'react-native-maps'
-import { colors, fontFamilies, fontWeights, fontSizes } from '../../theme'
+import { MapPinOff } from 'lucide-react-native'
+import { colors, fontFamilies, fontSizes, spacing } from '../../theme'
+import { EmptyState } from '../ui/StateViews'
 
 function formatRating10(venue) {
   const r = venue?.rating10
@@ -69,9 +71,7 @@ export default function BrowseVenueMapView({
 
   if (withCoords.length === 0) {
     return (
-      <View style={styles.mapEmpty}>
-        <Text style={styles.mapEmptyText}>No location data for these venues.</Text>
-      </View>
+      <EmptyState icon={MapPinOff} message="No location data for these venues." style={styles.mapEmpty} />
     )
   }
 
@@ -106,8 +106,8 @@ export default function BrowseVenueMapView({
             }}
           >
             <View collapsable={false} style={[styles.markerRing, selected && styles.markerRingSelected]}>
-              <View collapsable={false} style={styles.markerBubble}>
-                <Text style={styles.markerText}>{formatRating10(v)}</Text>
+              <View collapsable={false} style={[styles.markerBubble, selected && styles.markerBubbleSelected]}>
+                <Text style={[styles.markerText, selected && styles.markerTextSelected]}>{formatRating10(v)}</Text>
               </View>
             </View>
           </Marker>
@@ -146,20 +146,13 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   mapEmpty: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
+    padding: spacing.xl,
     minHeight: 280,
   },
-  mapEmptyText: {
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.inter,
-    color: colors.textMuted,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  /** Figma map pins — white disc + rating; selected gets accent ring */
+  /**
+   * Map pins: a white disc with the rating. The selected pin is the burgundy rating block the
+   * rest of the app uses (white on burgundy), inside a burgundy ring.
+   */
   markerRing: {
     padding: 3,
     borderRadius: 999,
@@ -175,7 +168,7 @@ const styles = StyleSheet.create({
     height: 32,
     paddingHorizontal: 8,
     borderRadius: 16,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.backgroundElevated,
     // Without a shadow the disc needs a visible edge against a pale map, so Android gets a full
     // one-pixel border in the darker input-border grey.
     borderWidth: IS_ANDROID ? 1 : StyleSheet.hairlineWidth,
@@ -184,20 +177,24 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...pinShadow(0.2),
   },
+  markerBubbleSelected: {
+    backgroundColor: colors.browseAccent,
+    borderColor: colors.browseAccent,
+  },
   markerText: {
     fontSize: fontSizes.meta,
     fontFamily: fontFamilies.fraunces,
-    fontWeight: fontWeights.bold,
     color: colors.textPrimary,
     letterSpacing: -0.275,
   },
+  markerTextSelected: { color: colors.textOnDark },
   userLocationDot: {
     width: 18,
     height: 18,
     borderRadius: 9,
     backgroundColor: '#1A73E8',
     borderWidth: 3,
-    borderColor: '#FFFFFF',
+    borderColor: colors.textOnDark,
     ...pinShadow(0.35),
   },
 })

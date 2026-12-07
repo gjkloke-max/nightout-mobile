@@ -1,18 +1,24 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import {
+  View,
   Text,
   StyleSheet,
   TextInput,
-  Pressable,
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   ScrollView,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { authColors, authFonts, authSpacing } from '../../theme/authTheme'
-import { onboardingScrollContentBase, onboardingHeaderStyles } from '../../theme/onboardingLayout'
+import { ChevronRight } from 'lucide-react-native'
+import { authColors, authSpacing } from '../../theme/authTheme'
+import {
+  authFormStyles,
+  onboardingScrollContentBase,
+  onboardingHeaderStyles,
+} from '../../theme/onboardingLayout'
 import { useOnboardingHeader } from '../../components/onboarding/useOnboardingHeader'
+import PressableScale from '../../components/ui/PressableScale'
+import { ErrorNotice } from '../../components/ui/StateViews'
 import { useAuth } from '../../contexts/AuthContext'
 import { supabase } from '../../lib/supabase'
 import { ONBOARDING_STEP } from '../../services/profileOnboarding'
@@ -31,6 +37,10 @@ export default function GetStartedScreen({ navigation }) {
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(false)
   const hydratedRef = useRef(false)
+  // Which field has the cursor, for its outline only.
+  const [focusedField, setFocusedField] = useState(null)
+  const passwordRef = useRef(null)
+  const confirmRef = useRef(null)
 
   useEffect(() => {
     if (!profile?.id || hydratedRef.current) return
@@ -124,25 +134,29 @@ export default function GetStartedScreen({ navigation }) {
 
   useOnboardingHeader(navigation, onBack)
 
+  const blur = (name) => setFocusedField((f) => (f === name ? null : f))
+
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <View style={styles.flex}>
+      {/* As on About You: the scroll view makes room for the keyboard itself and keeps the field
+          being typed in above it (iOS); Android resizes the window. */}
       <ScrollView
         style={styles.flex}
         contentContainerStyle={[styles.contentGrow, onboardingScrollContentBase(insets, 0)]}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        automaticallyAdjustKeyboardInsets
       >
-        <Text style={onboardingHeaderStyles.title}>Get Started</Text>
+        <Text style={onboardingHeaderStyles.title} accessibilityRole="header">
+          Get Started
+        </Text>
         <Text style={onboardingHeaderStyles.sub}>We'll need a few details to set up your account</Text>
 
-        {err ? <Text style={styles.error}>{err}</Text> : null}
+        <ErrorNotice message={err} style={authFormStyles.notice} />
 
-        <Text style={styles.label}>Email</Text>
+        <Text style={authFormStyles.label}>Email</Text>
         <TextInput
-          style={styles.input}
+          style={[authFormStyles.input, focusedField === 'email' && authFormStyles.inputFocused]}
           value={email}
           onChangeText={setEmail}
           placeholder="you@example.com"
@@ -150,67 +164,77 @@ export default function GetStartedScreen({ navigation }) {
           keyboardType="email-address"
           autoCapitalize="none"
           autoCorrect={false}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => passwordRef.current?.focus()}
+          onFocus={() => setFocusedField('email')}
+          onBlur={() => blur('email')}
+          accessibilityLabel="Email"
         />
 
-        <Text style={styles.label}>Password</Text>
+        <Text style={authFormStyles.label}>Password</Text>
         <TextInput
-          style={styles.input}
+          ref={passwordRef}
+          style={[authFormStyles.input, focusedField === 'password' && authFormStyles.inputFocused]}
           value={password}
           onChangeText={setPassword}
           placeholder="Create a password"
           placeholderTextColor={authColors.textMuted}
           secureTextEntry
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => confirmRef.current?.focus()}
+          onFocus={() => setFocusedField('password')}
+          onBlur={() => blur('password')}
+          accessibilityLabel="Password"
         />
 
-        <Text style={styles.label}>Confirm password</Text>
+        <Text style={authFormStyles.label}>Confirm password</Text>
         <TextInput
-          style={styles.input}
+          ref={confirmRef}
+          style={[authFormStyles.input, focusedField === 'confirm' && authFormStyles.inputFocused]}
           value={confirm}
           onChangeText={setConfirm}
           placeholder="Confirm your password"
           placeholderTextColor={authColors.textMuted}
           secureTextEntry
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="go"
+          onSubmitEditing={() => {
+            if (!loading) onContinue()
+          }}
+          onFocus={() => setFocusedField('confirm')}
+          onBlur={() => blur('confirm')}
+          accessibilityLabel="Confirm password"
         />
 
-        <Pressable
-          style={[styles.continue, loading && styles.disabled]}
+        <PressableScale
+          style={[authFormStyles.primaryBtn, styles.continue]}
           onPress={onContinue}
           disabled={loading}
+          accessibilityRole="button"
+          accessibilityLabel="Continue"
+          accessibilityState={{ disabled: loading, busy: loading }}
         >
           {loading ? (
             <ActivityIndicator color={authColors.onAccent} />
           ) : (
-            <Text style={styles.continueText}>Continue</Text>
+            <View style={authFormStyles.primaryBtnInner}>
+              <Text style={authFormStyles.primaryBtnText}>Continue</Text>
+              <ChevronRight size={20} color={authColors.onAccent} strokeWidth={2} style={authFormStyles.primaryBtnChevron} />
+            </View>
           )}
-        </Pressable>
+        </PressableScale>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: authColors.canvas },
   contentGrow: { flexGrow: 1 },
-  label: { fontFamily: authFonts.interMedium, fontSize: 14, color: authColors.textPrimary, marginBottom: authSpacing.xs },
-  input: {
-    borderWidth: 1,
-    borderColor: authColors.border,
-    paddingHorizontal: authSpacing.md,
-    paddingVertical: 14,
-    fontSize: 16,
-    fontFamily: authFonts.inter,
-    color: authColors.inputText,
-    marginBottom: authSpacing.md,
-    backgroundColor: authColors.surface,
-  },
-  error: { fontFamily: authFonts.inter, fontSize: 14, color: authColors.error, marginBottom: authSpacing.md },
-  continue: {
-    marginTop: authSpacing.md,
-    backgroundColor: authColors.accent,
-    height: 56,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  continueText: { fontFamily: authFonts.interMedium, fontSize: 16, color: authColors.onAccent },
-  disabled: { opacity: 0.7 },
+  continue: { marginTop: authSpacing.sm },
 })

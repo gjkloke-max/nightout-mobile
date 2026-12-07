@@ -5,8 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TextInput,
-  TouchableOpacity,
-  Pressable,
   KeyboardAvoidingView,
   Platform,
   Image,
@@ -32,10 +30,11 @@ import {
 import { formatMessageTimestamp } from '../utils/dmRelativeTime'
 import { parseVenueShareDm } from '../utils/dmVenueShareMessage'
 import DmVenueShareCard from '../components/dm/DmVenueShareCard'
-import { colors, fontFamilies, fontSizes, fontWeights, spacing } from '../theme'
-
-const SENT_BG = '#9d174d'
-const SENT_TIME = '#ffccd3'
+import { colors, fontFamilies, fontSizes, spacing } from '../theme'
+import { pressScale } from '../theme/motion'
+import PressableScale from '../components/ui/PressableScale'
+import { EmptyState } from '../components/ui/StateViews'
+import { haptics } from '../utils/haptics'
 
 export default function DMConversationScreen() {
   const navigation = useNavigation()
@@ -50,6 +49,7 @@ export default function DMConversationScreen() {
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [keyboardVisible, setKeyboardVisible] = useState(false)
+  const [inputFocused, setInputFocused] = useState(false)
   const scrollRef = useRef(null)
 
   useEffect(() => {
@@ -157,6 +157,13 @@ export default function DMConversationScreen() {
     }
   }
 
+  // Sending from the keyboard or the button: the same onSend, with a tap the finger can feel when
+  // there is something to send.
+  const submitComposer = () => {
+    if (input.trim() && conversationId && !sending) haptics.tap()
+    onSend()
+  }
+
   // Guideline 1.2: a conversation must offer a way out. Block is confirmed because it is
   // bidirectional and hides the thread for both people -- see migrations/dm_blocking.sql.
   const openConversationOptions = () => {
@@ -195,6 +202,8 @@ export default function DMConversationScreen() {
     .slice(0, 2)
     .toUpperCase()
 
+  const canSend = Boolean(input.trim()) && !sending
+
   if (!user) return null
 
   return (
@@ -205,14 +214,24 @@ export default function DMConversationScreen() {
     >
       <View style={[styles.container, { paddingTop: Math.max(spacing.lg, insets.top) }]}>
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.headerBtn} hitSlop={12} accessibilityLabel="Back">
-            <ChevronLeft size={24} color={colors.textPrimary} strokeWidth={2} />
-          </TouchableOpacity>
+          <PressableScale
+            onPress={() => navigation.goBack()}
+            style={styles.headerBtn}
+            scaleTo={pressScale.icon}
+            dimTo={0.6}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+          >
+            <ChevronLeft size={24} color={colors.textPrimary} strokeWidth={1.75} />
+          </PressableScale>
           <View style={styles.headerPeer}>
-            <Pressable
+            <PressableScale
               onPress={openPeerProfile}
               disabled={!peerUserId}
-              style={({ pressed }) => [styles.headerAvatar, pressed && styles.headerPeerPressed]}
+              style={styles.headerAvatar}
+              scaleTo={pressScale.icon}
+              dimTo={0.75}
+              hitSlop={4}
               accessibilityRole="button"
               accessibilityLabel={`Open profile for ${peer.name}`}
             >
@@ -221,43 +240,51 @@ export default function DMConversationScreen() {
               ) : (
                 <Text style={styles.headerAvatarText}>{peerInitials}</Text>
               )}
-            </Pressable>
+            </PressableScale>
             <View style={styles.headerText}>
-              <Pressable
+              <PressableScale
                 onPress={openPeerProfile}
                 disabled={!peerUserId}
-                style={({ pressed }) => pressed && styles.headerPeerPressed}
+                scaleTo={1}
+                dimTo={0.75}
+                hitSlop={{ top: 10, bottom: peer.handle ? 0 : 10 }}
                 accessibilityRole="button"
                 accessibilityLabel={`Open profile for ${peer.name}`}
               >
                 <Text style={styles.headerName} numberOfLines={1}>
                   {peer.name}
                 </Text>
-              </Pressable>
+              </PressableScale>
               {peer.handle ? (
-                <Pressable
+                <PressableScale
                   onPress={openPeerProfile}
                   disabled={!peerUserId}
-                  style={({ pressed }) => [styles.headerHandlePress, pressed && styles.headerPeerPressed]}
+                  style={styles.headerHandlePress}
+                  scaleTo={1}
+                  dimTo={0.75}
+                  hitSlop={{ bottom: 10 }}
                   accessibilityRole="button"
                   accessibilityLabel={`Open profile for ${peer.handle}`}
                 >
                   <Text style={styles.headerHandle} numberOfLines={1}>
                     {peer.handle}
                   </Text>
-                </Pressable>
+                </PressableScale>
               ) : null}
             </View>
           </View>
-          <TouchableOpacity
+          <PressableScale
             style={styles.headerBtn}
-            hitSlop={12}
+            scaleTo={pressScale.icon}
+            dimTo={0.6}
+            haptic="tap"
+            accessibilityRole="button"
             accessibilityLabel="Conversation options"
             onPress={openConversationOptions}
             disabled={!peerUserId}
           >
-            <MoreVertical size={20} color={colors.textPrimary} strokeWidth={2} />
-          </TouchableOpacity>
+            <MoreVertical size={20} color={colors.textPrimary} strokeWidth={1.75} />
+          </PressableScale>
         </View>
 
         <ScrollView
@@ -269,62 +296,53 @@ export default function DMConversationScreen() {
           onContentSizeChange={scrollToBottom}
         >
           {messages.length === 0 ? (
-            <Text style={styles.hint}>No messages yet. Say hello below.</Text>
+            <EmptyState title="No messages yet." message="Say hello below." />
           ) : (
             messages.map((m) => {
               const sent = m.sender_user_id === user.id
               const share = parseVenueShareDm(m.body || '')
               if (share) {
                 return (
-                  <View key={m.id} style={[styles.bubbleRow, sent ? styles.bubbleRowSent : styles.bubbleRowRecv]}>
-                    <View
-                      style={[
-                        styles.venueShareStack,
-                        sent ? styles.venueShareStackSent : styles.venueShareStackRecv,
-                      ]}
-                    >
-                      <DmVenueShareCard
-                        variant="thread"
-                        snapshot={share.snapshot}
-                        onPress={() => openVenueFromDm(share.snapshot.venueId)}
-                      />
-                      {share.caption ? (
-                        <Text
-                          style={[styles.venueShareCaption, sent && styles.venueShareCaptionSent]}
-                        >
+                  <View key={m.id} style={[styles.messageRow, sent ? styles.messageSent : styles.messageRecv]}>
+                    <DmVenueShareCard
+                      variant="thread"
+                      snapshot={share.snapshot}
+                      onPress={() => openVenueFromDm(share.snapshot.venueId)}
+                      style={styles.venueShareCard}
+                    />
+                    {share.caption ? (
+                      <View style={[styles.bubble, styles.venueShareCaption, sent ? styles.bubbleSent : styles.bubbleRecv]}>
+                        <Text style={[styles.bubbleBody, sent ? styles.bubbleBodySent : styles.bubbleBodyRecv]}>
                           {share.caption}
                         </Text>
-                      ) : null}
-                      <Text style={[styles.bubbleTime, sent ? styles.venueShareTimeSent : styles.bubbleTimeRecv]}>
-                        {formatMessageTimestamp(m.created_at)}
-                      </Text>
-                    </View>
+                      </View>
+                    ) : null}
+                    <Text style={styles.bubbleTime}>{formatMessageTimestamp(m.created_at)}</Text>
                   </View>
                 )
               }
               return (
-                <View key={m.id} style={[styles.bubbleRow, sent ? styles.bubbleRowSent : styles.bubbleRowRecv]}>
+                <View key={m.id} style={[styles.messageRow, sent ? styles.messageSent : styles.messageRecv]}>
                   <View style={[styles.bubble, sent ? styles.bubbleSent : styles.bubbleRecv]}>
                     <Text style={[styles.bubbleBody, sent ? styles.bubbleBodySent : styles.bubbleBodyRecv]}>{m.body}</Text>
-                    <Text style={[styles.bubbleTime, sent ? styles.bubbleTimeSent : styles.bubbleTimeRecv]}>
-                      {formatMessageTimestamp(m.created_at)}
-                    </Text>
                   </View>
+                  <Text style={styles.bubbleTime}>{formatMessageTimestamp(m.created_at)}</Text>
                 </View>
               )
             })
           )}
         </ScrollView>
 
+        {/* The same composer as the Concierge: one field, the send button inside it. */}
         <View
           style={[
             styles.inputWrap,
             {
-              paddingBottom: keyboardVisible ? spacing.sm : Math.max(spacing.md, insets.bottom),
+              paddingBottom: keyboardVisible ? spacing.sm : Math.max(spacing.sm, insets.bottom),
             },
           ]}
         >
-          <View style={styles.inputRow}>
+          <View style={[styles.inputRow, inputFocused && styles.inputRowFocused]}>
             <TextInput
               style={styles.input}
               value={input}
@@ -332,22 +350,25 @@ export default function DMConversationScreen() {
               placeholder="Message…"
               placeholderTextColor={colors.textTag}
               maxLength={8000}
-              onSubmitEditing={onSend}
+              onSubmitEditing={submitComposer}
               returnKeyType="send"
               blurOnSubmit={false}
+              onFocus={() => setInputFocused(true)}
+              onBlur={() => setInputFocused(false)}
+              accessibilityLabel={`Message to ${peer.name}`}
             />
-            <TouchableOpacity
-              style={[styles.sendIconBtn, (!input.trim() || sending) && styles.sendIconBtnDisabled]}
-              onPress={onSend}
-              disabled={sending || !input.trim()}
+            <PressableScale
+              style={[styles.sendIconBtn, !canSend && styles.sendIconBtnDisabled]}
+              scaleTo={pressScale.icon}
+              dimTo={1}
+              onPress={submitComposer}
+              disabled={!canSend}
+              accessibilityRole="button"
               accessibilityLabel="Send message"
+              accessibilityState={{ disabled: !canSend }}
             >
-              <Send
-                size={20}
-                color={!input.trim() || sending ? colors.textMuted : colors.textOnDark}
-                strokeWidth={2}
-              />
-            </TouchableOpacity>
+              <Send size={18} color={canSend ? colors.textOnDark : colors.textMuted} strokeWidth={2} />
+            </PressableScale>
           </View>
         </View>
       </View>
@@ -379,22 +400,22 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.xl,
-    paddingVertical: 12,
-    backgroundColor: colors.backgroundElevated,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    gap: 12,
+    gap: spacing.xs,
+    minHeight: 56,
+    // The icons sit in 44 pt targets; this lines their edges up with the page margin.
+    paddingHorizontal: spacing.xl - 11,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
-  headerBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  headerPeer: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minWidth: 0 },
-  headerPeerPressed: { opacity: 0.75 },
+  headerBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  headerPeer: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0 },
   headerAvatar: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderInput,
     overflow: 'hidden',
     backgroundColor: colors.backgroundMuted,
     alignItems: 'center',
@@ -402,111 +423,98 @@ const styles = StyleSheet.create({
   },
   headerHandlePress: { alignSelf: 'flex-start' },
   headerAvatarImg: { width: '100%', height: '100%' },
-  headerAvatarText: { fontSize: fontSizes.sm, fontWeight: fontWeights.semibold, color: colors.textSecondary },
+  headerAvatarText: { fontFamily: fontFamilies.interSemiBold, fontSize: fontSizes.sm, color: colors.textSecondary },
   headerText: { flex: 1, minWidth: 0 },
   headerName: {
-    fontFamily: fontFamilies.frauncesRegular,
+    fontFamily: fontFamilies.frauncesSemiBold,
     fontSize: fontSizes.lg,
-    lineHeight: 28,
+    lineHeight: 23,
     color: colors.textPrimary,
   },
   headerHandle: {
     fontFamily: fontFamilies.inter,
     fontSize: fontSizes.xs,
     lineHeight: 16,
-    color: colors.textTag,
-    marginTop: 2,
+    color: colors.textSecondary,
+    marginTop: 1,
   },
   scroll: { flex: 1 },
   scrollContent: {
-    padding: spacing.xl,
-    paddingBottom: spacing['2xl'],
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.lg,
     flexGrow: 1,
   },
-  hint: { textAlign: 'center', color: colors.textSecondary, fontSize: fontSizes.sm },
   /* Full width so %-sized venue cards resolve against the thread, not shrink-wrapped text */
-  bubbleRow: { flexDirection: 'row', marginBottom: 16, width: '100%' },
-  bubbleRowSent: { justifyContent: 'flex-end' },
-  bubbleRowRecv: { justifyContent: 'flex-start' },
+  messageRow: { width: '100%', marginBottom: spacing.md },
+  messageSent: { alignItems: 'flex-end' },
+  messageRecv: { alignItems: 'flex-start' },
   bubble: {
-    maxWidth: '86%',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 16,
-    gap: 8,
+    maxWidth: '85%',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 14,
   },
-  bubbleSent: { backgroundColor: SENT_BG },
-  bubbleRecv: { backgroundColor: colors.backgroundMuted },
-  bubbleBody: { fontFamily: fontFamilies.inter, fontSize: fontSizes.sm, lineHeight: 23 },
+  // What you said: the same burgundy block as in the Concierge, set to the right.
+  bubbleSent: { backgroundColor: colors.browseAccent, borderBottomRightRadius: 3 },
+  // What they said: a light tint, set to the left.
+  bubbleRecv: { backgroundColor: colors.backgroundMuted, borderBottomLeftRadius: 3 },
+  bubbleBody: { fontFamily: fontFamilies.inter, fontSize: fontSizes.base, lineHeight: 22 },
   bubbleBodySent: { color: colors.textOnDark },
   bubbleBodyRecv: { color: colors.textPrimary },
-  bubbleTime: { fontFamily: fontFamilies.inter, fontSize: 10, lineHeight: 15 },
-  bubbleTimeSent: { color: SENT_TIME },
-  bubbleTimeRecv: { color: colors.textSecondary },
-  venueShareStack: {
-    padding: 12,
-    borderRadius: 16,
-    gap: 8,
-  },
-  venueShareStackRecv: {
-    backgroundColor: colors.backgroundMuted,
-    width: '100%',
-  },
-  venueShareStackSent: {
-    backgroundColor: SENT_BG,
-    width: '92%',
-  },
-  venueShareCaption: {
+  // The time sits under the bubble as a small quiet label, on the side the message is on.
+  bubbleTime: {
+    marginTop: spacing.xs,
+    marginHorizontal: 2,
     fontFamily: fontFamilies.inter,
-    fontSize: fontSizes.sm,
-    lineHeight: 23,
-    color: colors.textPrimary,
+    fontSize: 10.5,
+    lineHeight: 14,
+    letterSpacing: 0.2,
+    color: colors.textSecondary,
   },
-  venueShareCaptionSent: {
-    color: colors.textOnDark,
-  },
-  venueShareTimeSent: {
-    color: SENT_TIME,
-  },
+  venueShareCard: { width: '86%' },
+  venueShareCaption: { marginTop: spacing.xs + 2 },
   inputWrap: {
-    backgroundColor: colors.backgroundElevated,
+    flexShrink: 0,
+    backgroundColor: colors.backgroundCanvas,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
+    borderTopColor: colors.borderLight,
     paddingHorizontal: spacing.lg,
-    paddingTop: 10,
+    paddingTop: spacing.sm,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    gap: 10,
-    backgroundColor: colors.backgroundMuted,
-    borderRadius: 22,
+    minHeight: 48,
+    gap: spacing.sm,
+    backgroundColor: colors.backgroundElevated,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderInput,
     paddingLeft: 14,
     paddingRight: 6,
-    paddingVertical: 4,
+    paddingVertical: 5,
   },
+  inputRowFocused: { borderColor: colors.textSecondary },
   input: {
     flex: 1,
     minHeight: 44,
     maxHeight: 120,
     paddingVertical: 10,
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
     fontFamily: fontFamilies.inter,
     fontSize: fontSizes.base,
     lineHeight: 22,
     color: colors.textPrimary,
-    backgroundColor: 'transparent',
   },
   sendIconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.textPrimary,
     marginBottom: 2,
   },
-  sendIconBtnDisabled: { opacity: 0.4, backgroundColor: colors.border },
+  sendIconBtnDisabled: { backgroundColor: colors.backgroundMuted },
 })

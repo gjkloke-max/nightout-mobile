@@ -19,8 +19,9 @@ export default function AuthStackNavigator() {
       }}
     >
       <Stack.Screen name="Landing" component={LandingScreen} />
-      <Stack.Screen name="SignIn" component={SignInScreen} />
-      <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+      {/* Every screen past the landing page carries the same thin bar with a back arrow. */}
+      <Stack.Screen name="SignIn" component={SignInScreen} options={onboardingStackScreenOptions} />
+      <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} options={onboardingStackScreenOptions} />
       <Stack.Screen name="GetStarted" component={GetStartedScreen} options={onboardingStackScreenOptions} />
     </Stack.Navigator>
   )

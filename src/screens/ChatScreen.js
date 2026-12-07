@@ -11,6 +11,7 @@ import {
   Modal,
   FlatList,
   Alert,
+  Animated,
   KeyboardAvoidingView,
 } from 'react-native'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
@@ -35,7 +36,7 @@ import {
 import { getUserHomeLocation } from '../services/userHomeLocation'
 import ConciergeLinkedText from '../components/ConciergeLinkedText'
 import { CONCIERGE_USERS_SAYING_HEADING_RE } from '../vendor/pulse-web/src/constants/appBrand.js'
-import { ChevronRight, Send, Menu, SquarePen } from 'lucide-react-native'
+import { ChevronRight, Send, Menu, SquarePen, X } from 'lucide-react-native'
 import {
   getActiveSession,
   createNewSession,
@@ -49,6 +50,12 @@ import {
   deleteSession,
 } from '../utils/chatHistory'
 import { colors, fontSizes, spacing, fontFamilies } from '../theme'
+import PressableScale from '../components/ui/PressableScale'
+import FadeInView from '../components/ui/FadeInView'
+import TypingDots from '../components/ui/TypingDots'
+import { pressScale } from '../theme/motion'
+import { usePresence } from '../hooks/usePresence'
+import { haptics } from '../utils/haptics'
 
 // Space under the last message, and the gap left above a just-sent message when it is brought to
 // the top of the screen. The height given to the turn being answered is worked out from both.
@@ -93,6 +100,10 @@ export default function ChatScreen() {
   const [chatPreviews, setChatPreviews] = useState({})
   const [historyOpen, setHistoryOpen] = useState(false)
   const [initializing, setInitializing] = useState(true)
+  const inputRef = useRef(null)
+  const lastSentRef = useRef(null)
+  const [inputFocused, setInputFocused] = useState(false)
+  const historyPresence = usePresence(historyOpen)
 
   const refreshHistoryList = useCallback(async () => {
     const { data: sessions, previews, error } = await loadChatHistoryWithPreviews()
@@ -421,14 +432,15 @@ export default function ChatScreen() {
       <View style={styles.errorRow}>
         <Text style={styles.errorText}>{error}</Text>
         {retryTurn && !loading ? (
-          <Pressable
+          <PressableScale
             onPress={handleRetry}
-            style={({ pressed }) => [styles.retryButton, pressed && styles.retryButtonPressed]}
+            haptic="tap"
+            style={styles.retryButton}
             accessibilityRole="button"
             accessibilityLabel="Try again"
           >
             <Text style={styles.retryButtonText}>Try again</Text>
-          </Pressable>
+          </PressableScale>
         ) : null}
       </View>
     ) : null
@@ -502,12 +514,39 @@ export default function ChatScreen() {
     ])
   }
 
+  /**
+   * Sending from the text box. The box is emptied on the device itself as well as in state: with
+   * autocorrect or predictive text the keyboard can deliver the finished word a moment after the
+   * message has gone, which put the whole message back in the box. handleSend is unchanged.
+   */
+  const submitComposer = () => {
+    const text = input.trim()
+    if (text && !loading && user?.id) {
+      lastSentRef.current = { text, at: Date.now() }
+      inputRef.current?.clear()
+      haptics.tap()
+    }
+    handleSend()
+  }
+
+  const handleInputChange = (value) => {
+    const sent = lastSentRef.current
+    if (sent && Date.now() - sent.at < 700 && value.trim() === sent.text) {
+      // The keyboard handing back the message that was just sent. Keep the box empty.
+      inputRef.current?.clear()
+      return
+    }
+    setInput(value)
+  }
+
+  const canSend = Boolean(input.trim()) && !loading
+
   if (!user) return null
 
   if (initializing) {
     return (
       <View style={[styles.container, styles.centered]}>
-        <ActivityIndicator size="large" color={colors.browseAccent} />
+        <ActivityIndicator size="small" color={colors.browseAccent} />
       </View>
     )
   }
@@ -516,41 +555,83 @@ export default function ChatScreen() {
     <View style={styles.container}>
       <View style={[styles.headerRow, { paddingTop: Math.max(spacing.lg, insets.top) + spacing.md }]}>
         <View style={styles.headerLeft}>
-          <Pressable
+          <PressableScale
             style={styles.menuBtn}
+            scaleTo={pressScale.icon}
+            dimTo={0.6}
+            haptic="tap"
             onPress={() => setHistoryOpen(true)}
-            hitSlop={12}
+            hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Chat history"
           >
-            <Menu size={22} color={colors.textPrimary} strokeWidth={2} />
-          </Pressable>
+            <Menu size={22} color={colors.textPrimary} strokeWidth={1.75} />
+          </PressableScale>
           <View style={styles.headerTitles}>
             <Text style={styles.headerTitle}>Concierge</Text>
             <Text style={styles.headerKicker}>CURATED AI</Text>
           </View>
         </View>
-        <Pressable
+        <PressableScale
           onPress={handleNewChat}
           style={styles.composeBtn}
-          hitSlop={12}
+          scaleTo={pressScale.icon}
+          dimTo={0.6}
+          haptic="tap"
+          hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="New chat"
         >
-          <SquarePen size={20} color={colors.textPrimary} strokeWidth={2} />
-        </Pressable>
+          <SquarePen size={20} color={colors.textPrimary} strokeWidth={1.75} />
+        </PressableScale>
       </View>
 
       <Modal
-        visible={historyOpen}
+        visible={historyPresence.mounted}
         transparent
-        animationType="fade"
+        statusBarTranslucent
+        animationType="none"
         onRequestClose={() => setHistoryOpen(false)}
       >
         <View style={styles.historyModalRoot}>
-          <View style={[styles.historyDrawer, { paddingTop: insets.top }]}>
+          <Animated.View style={[styles.historyBackdrop, { opacity: historyPresence.progress }]}>
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => setHistoryOpen(false)}
+              accessibilityRole="button"
+              accessibilityLabel="Close chat history"
+            />
+          </Animated.View>
+          <Animated.View
+            style={[
+              styles.historyDrawer,
+              { paddingTop: insets.top },
+              historyPresence.reduced
+                ? { opacity: historyPresence.progress }
+                : {
+                    transform: [
+                      {
+                        translateX: historyPresence.progress.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [-340, 0],
+                        }),
+                      },
+                    ],
+                  },
+            ]}
+          >
             <View style={styles.historyDrawerHeader}>
               <Text style={styles.historyDrawerTitle}>CHAT HISTORY</Text>
+              <PressableScale
+                style={styles.historyClose}
+                scaleTo={pressScale.icon}
+                dimTo={0.6}
+                onPress={() => setHistoryOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close chat history"
+              >
+                <X size={20} color={colors.textPrimary} strokeWidth={1.75} />
+              </PressableScale>
             </View>
             {chatSessions.length === 0 ? (
               <Text style={styles.historyEmpty}>No previous chats</Text>
@@ -563,11 +644,17 @@ export default function ChatScreen() {
                 renderItem={({ item }) => (
                   <View style={styles.historyRowWrap}>
                     <Pressable
-                      style={[
+                      style={({ pressed }) => [
                         styles.historyRow,
                         item.chat_session_id === currentSessionId && styles.historyRowActive,
+                        pressed && styles.historyRowPressed,
                       ]}
-                      onPress={() => handleLoadSession(item.chat_session_id)}
+                      onPress={() => {
+                        haptics.selection()
+                        handleLoadSession(item.chat_session_id)
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: item.chat_session_id === currentSessionId }}
                     >
                       <View style={styles.historyRowTop}>
                         <Text style={styles.historyRowTitle} numberOfLines={1}>
@@ -583,19 +670,21 @@ export default function ChatScreen() {
                         </Text>
                       ) : null}
                     </Pressable>
-                    <Pressable
+                    <PressableScale
                       style={styles.historyDelete}
+                      scaleTo={pressScale.icon}
+                      dimTo={0.5}
                       onPress={() => handleDeleteSession(item.chat_session_id)}
-                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Delete chat ${item.title || 'New Chat'}`}
                     >
-                      <Text style={styles.historyDeleteText}>×</Text>
-                    </Pressable>
+                      <X size={16} color={colors.textMuted} strokeWidth={2} />
+                    </PressableScale>
                   </View>
                 )}
               />
             )}
-          </View>
-          <Pressable style={styles.historyBackdrop} onPress={() => setHistoryOpen(false)} />
+          </Animated.View>
         </View>
       </Modal>
 
@@ -621,7 +710,7 @@ export default function ChatScreen() {
         onLayout={(e) => setListHeight(e.nativeEvent.layout.height)}
       >
         {showLanding ? (
-          <View style={styles.landing}>
+          <FadeInView style={styles.landing}>
             <Text style={styles.heroLine}>What&apos;s your</Text>
             <Text style={styles.heroAccent}>vibe?</Text>
             <Text style={styles.heroSub}>
@@ -632,16 +721,21 @@ export default function ChatScreen() {
                 <Pressable
                   key={prompt}
                   style={({ pressed }) => [styles.promptRow, pressed && styles.promptRowPressed]}
-                  onPress={() => handlePromptPress(prompt)}
+                  onPress={() => {
+                    haptics.tap()
+                    handlePromptPress(prompt)
+                  }}
                   disabled={loading}
+                  accessibilityRole="button"
+                  accessibilityLabel={prompt}
                 >
                   <Text style={styles.promptLabel}>{prompt.toUpperCase()}</Text>
-                  <ChevronRight size={16} color={colors.textPrimary} style={{ opacity: 0.55 }} />
+                  <ChevronRight size={16} color={colors.textSecondary} strokeWidth={1.75} />
                 </Pressable>
               ))}
             </View>
             {renderError()}
-          </View>
+          </FadeInView>
         ) : (
           <>
             {turns.map((turn, t) => {
@@ -655,8 +749,9 @@ export default function ChatScreen() {
                   onLayout={anchored ? handleAnchoredTurnLayout : undefined}
                 >
                   {turn.items.map(({ msg, index }) => (
-                    <View
+                    <FadeInView
                       key={index}
+                      rise={4}
                       style={[styles.messageRow, msg.role === 'user' ? styles.messageUser : styles.messageAssistant]}
                     >
                       <View style={[styles.bubble, msg.role === 'user' ? styles.bubbleUser : styles.bubbleAssistant]}>
@@ -680,19 +775,12 @@ export default function ChatScreen() {
                         )}
                       </View>
                       {msg.role === 'assistant' && msg.traceId ? <ConciergeFeedback traceId={msg.traceId} /> : null}
-                    </View>
+                    </FadeInView>
                   ))}
                   {isLastTurn && loading && !messages[messages.length - 1]?.streaming ? (
-                    <View style={[styles.messageRow, styles.messageAssistant]}>
-                      <View style={styles.bubble}>
-                        <ActivityIndicator
-                          size="small"
-                          color={colors.browseAccent}
-                          style={styles.loadingSpinner}
-                          accessibilityLabel="Loading"
-                        />
-                      </View>
-                    </View>
+                    <FadeInView style={[styles.messageRow, styles.messageAssistant]} delay={120}>
+                      <TypingDots style={styles.typing} />
+                    </FadeInView>
                   ) : null}
                   {isLastTurn ? renderError() : null}
                 </View>
@@ -710,32 +798,38 @@ export default function ChatScreen() {
           },
         ]}
       >
-        <View style={styles.inputField}>
+        <View style={[styles.inputField, inputFocused && styles.inputFieldFocused]}>
+          {/* Always editable: the next message can be written while the concierge is still
+              answering. It cannot be sent until the answer has arrived (handleSend refuses). */}
           <TextInput
+            ref={inputRef}
             style={styles.input}
             value={input}
-            onChangeText={setInput}
+            onChangeText={handleInputChange}
             placeholder="Ask Concierge anything…"
-            placeholderTextColor="#9f9fa9"
+            placeholderTextColor={colors.textTag}
             multiline
             maxLength={500}
-            editable={!loading}
             textAlignVertical="center"
-            onSubmitEditing={() => handleSend()}
-            blurOnSubmit={false}
+            onSubmitEditing={submitComposer}
+            submitBehavior="submit"
             returnKeyType="send"
+            onFocus={() => setInputFocused(true)}
+            onBlur={() => setInputFocused(false)}
+            accessibilityLabel="Message to Concierge"
           />
-          <Pressable
-            style={[styles.sendBtn, (!input.trim() || loading) && styles.sendBtnDisabled]}
-            onPress={() => handleSend()}
-            disabled={!input.trim() || loading}
+          <PressableScale
+            style={[styles.sendBtn, !canSend && styles.sendBtnDisabled]}
+            scaleTo={pressScale.icon}
+            dimTo={1}
+            onPress={submitComposer}
+            disabled={!canSend}
+            accessibilityRole="button"
+            accessibilityLabel={loading ? 'Concierge is answering' : 'Send message'}
+            accessibilityState={{ disabled: !canSend }}
           >
-            <Send
-              size={18}
-              color={!input.trim() || loading ? colors.textMuted : colors.textOnDark}
-              strokeWidth={2}
-            />
-          </Pressable>
+            <Send size={18} color={canSend ? colors.textOnDark : colors.textMuted} strokeWidth={2} />
+          </PressableScale>
         </View>
       </View>
       </KeyboardAvoidingView>
@@ -760,14 +854,14 @@ const styles = StyleSheet.create({
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.base,
+    gap: spacing.sm,
     flex: 1,
     minWidth: 0,
   },
   menuBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 44,
+    marginLeft: -11,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -786,44 +880,54 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   composeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    marginRight: -12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   historyModalRoot: {
     flex: 1,
-    flexDirection: 'row',
   },
   historyBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.2)',
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(24,24,27,0.32)',
   },
   historyDrawer: {
+    flex: 1,
     width: 320,
     maxWidth: '88%',
-    alignSelf: 'stretch',
     backgroundColor: colors.backgroundElevated,
-    borderRightWidth: 1,
-    borderRightColor: colors.borderLight,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderRightColor: colors.borderInput,
   },
   historyDrawerHeader: {
-    paddingHorizontal: spacing.base,
-    paddingVertical: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderLight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 56,
+    paddingLeft: spacing.lg,
+    paddingRight: spacing.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
   historyDrawerTitle: {
     fontFamily: fontFamilies.interBold,
-    fontSize: fontSizes.lg,
-    letterSpacing: 1.8,
+    fontSize: fontSizes.xs,
+    letterSpacing: 1.6,
     color: colors.textPrimary,
   },
+  historyClose: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   historyEmpty: {
-    padding: spacing.base,
-    fontSize: fontSizes.sm,
-    color: colors.textMuted,
+    padding: spacing.lg,
+    fontFamily: fontFamilies.frauncesItalic,
+    fontSize: fontSizes.base,
+    color: colors.textSecondary,
   },
   historyList: { flex: 1 },
   historyListContent: { paddingBottom: spacing['2xl'] },
@@ -831,17 +935,20 @@ const styles = StyleSheet.create({
     position: 'relative',
     flexDirection: 'row',
     alignItems: 'stretch',
-    borderBottomWidth: 1,
-    borderBottomColor: '#f4f4f5',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
   },
   historyRow: {
     flex: 1,
-    paddingVertical: spacing.md,
-    paddingLeft: spacing.base,
-    paddingRight: 36,
+    paddingVertical: spacing.md + 2,
+    paddingLeft: spacing.lg,
+    paddingRight: 44,
   },
   historyRowActive: {
     backgroundColor: 'rgba(157, 23, 77, 0.06)',
+  },
+  historyRowPressed: {
+    backgroundColor: 'rgba(24,24,27,0.04)',
   },
   historyRowTop: {
     flexDirection: 'row',
@@ -851,8 +958,9 @@ const styles = StyleSheet.create({
   },
   historyRowTitle: {
     flex: 1,
-    fontFamily: fontFamilies.interBold,
+    fontFamily: fontFamilies.interSemiBold,
     fontSize: fontSizes.sm,
+    lineHeight: 20,
     color: colors.textPrimary,
   },
   historyRowDate: {
@@ -860,28 +968,24 @@ const styles = StyleSheet.create({
     fontSize: 10,
     letterSpacing: 0.5,
     textTransform: 'uppercase',
-    color: '#9f9fa9',
+    lineHeight: 20,
+    color: colors.textTag,
   },
   historyRowPreview: {
-    marginTop: spacing.xs,
+    marginTop: 2,
     fontFamily: fontFamilies.frauncesItalic,
-    fontSize: 12,
-    lineHeight: 16,
-    color: '#71717b',
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.textSecondary,
   },
   historyDelete: {
     position: 'absolute',
-    right: 4,
-    top: 8,
-    width: 32,
-    height: 32,
+    right: 0,
+    bottom: 0,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  historyDeleteText: {
-    fontSize: 20,
-    color: colors.error,
-    lineHeight: 22,
   },
   scroll: { flex: 1 },
   scrollContent: { paddingHorizontal: spacing.xl, paddingBottom: spacing['2xl'] },
@@ -916,12 +1020,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 49,
+    minHeight: 52,
     paddingVertical: spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.borderLight,
   },
-  promptRowPressed: { backgroundColor: 'rgba(24,24,27,0.03)' },
+  promptRowPressed: { backgroundColor: 'rgba(24,24,27,0.04)' },
   promptLabel: {
     flex: 1,
     fontFamily: fontFamilies.interBold,
@@ -929,42 +1033,51 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
     color: '#27272a',
   },
-  messageRow: { marginBottom: spacing.md },
+  messageRow: { marginBottom: spacing.base },
   messageUser: { alignItems: 'flex-end' },
   messageAssistant: { alignItems: 'flex-start' },
   bubble: {
     maxWidth: '85%',
-    padding: spacing.base,
-    borderRadius: 14,
   },
+  // What you said: a burgundy block, set to the right.
   bubbleUser: {
+    paddingVertical: 10,
+    paddingHorizontal: 14,
     backgroundColor: colors.browseAccent,
-    borderBottomRightRadius: 4,
+    borderRadius: 14,
+    borderBottomRightRadius: 3,
   },
+  // What the concierge said: plain text on the page, the full width, like the rest of the app's
+  // reading text. (Its old background was the page colour, so it only cost width.)
   bubbleAssistant: {
-    backgroundColor: colors.surfaceLight,
-    borderBottomLeftRadius: 4,
+    maxWidth: '100%',
+    alignSelf: 'stretch',
   },
-  bubbleText: { fontSize: fontSizes.base, lineHeight: 22 },
-  bubbleTextUser: { color: colors.textOnDark },
+  bubbleText: { fontFamily: fontFamilies.inter, fontSize: fontSizes.base, lineHeight: 24 },
+  bubbleTextUser: { color: colors.textOnDark, lineHeight: 22 },
   bubbleTextAssistant: { color: colors.textPrimary },
   conciergeVenueLink: {
+    fontFamily: fontFamilies.interSemiBold,
     color: colors.browseAccent,
-    fontWeight: '600',
     textDecorationLine: 'underline',
   },
-  loadingSpinner: { alignSelf: 'flex-start' },
-  errorRow: { padding: spacing.md, alignItems: 'flex-start', gap: spacing.sm },
-  errorText: { fontSize: fontSizes.sm, color: colors.error },
+  typing: { marginTop: spacing.xs },
+  errorRow: { paddingVertical: spacing.md, alignItems: 'flex-start', gap: spacing.md },
+  errorText: { fontFamily: fontFamilies.inter, fontSize: fontSizes.sm, lineHeight: 20, color: colors.error },
   retryButton: {
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.md,
-    borderRadius: 999,
+    minHeight: 40,
+    paddingHorizontal: spacing.base,
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: colors.browseAccent,
   },
-  retryButtonPressed: { opacity: 0.6 },
-  retryButtonText: { fontSize: fontSizes.sm, color: colors.browseAccent, fontWeight: '600' },
+  retryButtonText: {
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.meta,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    color: colors.browseAccent,
+  },
   inputRow: {
     flexShrink: 0,
     paddingHorizontal: spacing.lg,
@@ -984,6 +1097,9 @@ const styles = StyleSheet.create({
     borderColor: colors.borderInput,
     borderRadius: 12,
     gap: spacing.sm,
+  },
+  inputFieldFocused: {
+    borderColor: colors.textSecondary,
   },
   input: {
     flex: 1,
@@ -1005,5 +1121,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 2,
   },
-  sendBtnDisabled: { opacity: 0.42, backgroundColor: colors.border },
+  sendBtnDisabled: { backgroundColor: colors.backgroundMuted },
 })

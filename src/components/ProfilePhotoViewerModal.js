@@ -6,10 +6,14 @@ import {
   Image,
   StyleSheet,
   ActivityIndicator,
+  Animated,
   Dimensions,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { colors, fontFamilies, fontSizes, spacing, borderRadius } from '../theme'
+import { X } from 'lucide-react-native'
+import { colors, fontFamilies, fontSizes, spacing, durations, pressScale } from '../theme'
+import PressableScale from './ui/PressableScale'
+import { usePresence } from '../hooks/usePresence'
 
 const { width: W } = Dimensions.get('window')
 const IMG_MAX = Math.min(W * 0.92, 420)
@@ -29,67 +33,88 @@ export default function ProfilePhotoViewerModal({
 }) {
   const insets = useSafeAreaInsets()
   const hasPhoto = !!(avatarUrl && String(avatarUrl).trim())
+  // The backdrop fades and the photograph settles into place; both run back out on close.
+  const { mounted, progress, reduced } = usePresence(visible, {
+    inDuration: durations.base,
+    outDuration: durations.fast,
+  })
+  const photoMotion = reduced
+    ? null
+    : { transform: [{ scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }] }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+    <Modal visible={mounted} transparent animationType="none" statusBarTranslucent onRequestClose={onClose}>
+      <Animated.View
+        style={[
+          styles.root,
+          { paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, spacing.base), opacity: progress },
+        ]}
+        accessibilityViewIsModal
+      >
         <View style={styles.topBar}>
-          <Pressable
+          <PressableScale
             onPress={onClose}
             style={styles.closeBtn}
+            scaleTo={pressScale.icon}
+            dimTo={0.6}
             hitSlop={12}
             accessibilityRole="button"
             accessibilityLabel="Close"
           >
-            <Text style={styles.closeText}>×</Text>
-          </Pressable>
+            <X size={24} color={colors.textOnDark} strokeWidth={1.75} />
+          </PressableScale>
         </View>
 
         <Pressable style={styles.centerArea} onPress={onClose}>
-          <Pressable style={styles.imageShell} onPress={(e) => e.stopPropagation()}>
-            {hasPhoto ? (
-              <Image
-                source={{ uri: avatarUrl }}
-                style={styles.image}
-                resizeMode="contain"
-              />
-            ) : (
-              <View style={styles.placeholderLarge}>
-                <Text style={styles.placeholderLetter}>{(initialLetter || '?').charAt(0).toUpperCase()}</Text>
-              </View>
-            )}
-          </Pressable>
+          <Animated.View style={photoMotion}>
+            <Pressable style={styles.imageShell} onPress={(e) => e.stopPropagation()}>
+              {hasPhoto ? (
+                <Image
+                  source={{ uri: avatarUrl }}
+                  style={styles.image}
+                  resizeMode="contain"
+                />
+              ) : (
+                <View style={styles.placeholderLarge}>
+                  <Text style={styles.placeholderLetter}>{(initialLetter || '?').charAt(0).toUpperCase()}</Text>
+                </View>
+              )}
+            </Pressable>
+          </Animated.View>
         </Pressable>
 
         {showEditActions ? (
           <View style={styles.actions}>
-            <Pressable
-              style={[styles.primaryBtn, busy && styles.btnDisabled]}
+            <PressableScale
+              style={styles.primaryBtn}
               onPress={() => !busy && onChangePhoto?.()}
               disabled={busy}
+              haptic="tap"
               accessibilityRole="button"
               accessibilityLabel={hasPhoto ? 'Change profile photo' : 'Add profile photo'}
+              accessibilityState={{ disabled: busy, busy }}
             >
               {busy ? (
-                <ActivityIndicator color="#fff" />
+                <ActivityIndicator size="small" color={colors.textOnDark} />
               ) : (
                 <Text style={styles.primaryBtnText}>{hasPhoto ? 'Change photo' : 'Add photo'}</Text>
               )}
-            </Pressable>
+            </PressableScale>
             {hasPhoto && onRemovePhoto ? (
-              <Pressable
-                style={[styles.secondaryBtn, busy && styles.btnDisabled]}
+              <PressableScale
+                style={styles.secondaryBtn}
                 onPress={() => !busy && onRemovePhoto()}
                 disabled={busy}
                 accessibilityRole="button"
                 accessibilityLabel="Remove profile photo"
+                accessibilityState={{ disabled: busy }}
               >
-                <Text style={styles.secondaryBtnText}>Remove photo</Text>
-              </Pressable>
+                <Text style={[styles.secondaryBtnText, busy ? styles.textDisabled : null]}>Remove photo</Text>
+              </PressableScale>
             ) : null}
           </View>
         ) : null}
-      </View>
+      </Animated.View>
     </Modal>
   )
 }
@@ -102,7 +127,7 @@ const styles = StyleSheet.create({
   topBar: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
-    paddingHorizontal: spacing.base,
+    paddingHorizontal: spacing.md,
     paddingBottom: spacing.sm,
   },
   closeBtn: {
@@ -110,11 +135,6 @@ const styles = StyleSheet.create({
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  closeText: {
-    color: '#fff',
-    fontSize: 32,
-    lineHeight: 36,
   },
   centerArea: {
     flex: 1,
@@ -139,41 +159,41 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.surface,
+    backgroundColor: colors.backgroundMuted,
   },
   placeholderLetter: {
     fontSize: 120,
-    fontFamily: fontFamilies.fraunces,
+    fontFamily: fontFamilies.frauncesRegular,
     color: colors.textMuted,
   },
   actions: {
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.md,
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
   primaryBtn: {
-    backgroundColor: colors.profileAccent,
-    paddingVertical: 14,
-    borderRadius: borderRadius.sm,
+    backgroundColor: colors.browseAccent,
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 48,
   },
   primaryBtnText: {
-    fontSize: fontSizes.sm,
+    fontSize: fontSizes.xs,
     fontFamily: fontFamilies.interBold,
-    color: '#fff',
-    letterSpacing: 0.8,
+    color: colors.textOnDark,
+    letterSpacing: 1.2,
     textTransform: 'uppercase',
   },
   secondaryBtn: {
-    paddingVertical: 12,
+    minHeight: 44,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   secondaryBtnText: {
     fontSize: fontSizes.sm,
     fontFamily: fontFamilies.interMedium,
     color: 'rgba(255,255,255,0.75)',
   },
-  btnDisabled: { opacity: 0.55 },
+  // PressableScale drives the button's own opacity, so the disabled look goes on the label.
+  textDisabled: { opacity: 0.55 },
 })

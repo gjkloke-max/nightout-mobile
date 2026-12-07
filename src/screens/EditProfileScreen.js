@@ -4,17 +4,18 @@ import {
   Text,
   StyleSheet,
   TextInput,
-  TouchableOpacity,
+  Pressable,
   ScrollView,
   Modal,
   FlatList,
   ActivityIndicator,
   Alert,
-  KeyboardAvoidingView,
-  Platform,
+  Animated,
   Image,
+  useWindowDimensions,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Check, ChevronDown } from 'lucide-react-native'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { fetchMyProfile, saveMyProfile } from '../services/myProfile'
@@ -23,8 +24,14 @@ import { applyDerivedHomeFromAddress } from '../services/addressNeighborhood'
 import { pickAndUploadProfileAvatar, removeAvatar } from '../services/profileAvatar'
 import { checkUsernameAvailable } from '../services/profileUsername'
 import { validateUsernameFormat } from '../utils/mentions'
-import { colors, fontSizes, fontFamilies, spacing } from '../theme'
+import { colors, fontSizes, fontFamilies, spacing, pressScale } from '../theme'
+import { authColors } from '../theme/authTheme'
 import AddressAutocompleteField from '../components/AddressAutocompleteField'
+import PressableScale from '../components/ui/PressableScale'
+import FadeInView from '../components/ui/FadeInView'
+import { LoadingState } from '../components/ui/StateViews'
+import { usePresence } from '../hooks/usePresence'
+import { haptics } from '../utils/haptics'
 import {
   fetchAddressPredictions,
   fetchPlaceDetails,
@@ -53,6 +60,13 @@ export default function EditProfileScreen({ navigation }) {
   const [profileSnapshot, setProfileSnapshot] = useState(null)
   const [avatarUrl, setAvatarUrl] = useState(null)
   const [avatarBusy, setAvatarBusy] = useState(false)
+  // Presentation only: which field has the cursor, where "next" on the keyboard goes, and the
+  // neighbourhood sheet's way in and out.
+  const [focusedField, setFocusedField] = useState(null)
+  const lastNameRef = useRef(null)
+  const usernameRef = useRef(null)
+  const { height: windowHeight } = useWindowDimensions()
+  const hoodSheet = usePresence(hoodModalOpen)
 
   const load = useCallback(async () => {
     if (!user?.id) return
@@ -181,8 +195,10 @@ export default function EditProfileScreen({ navigation }) {
         return
       }
       if (res.error === 'CANCELLED') return
-      if (res.success && res.avatarUrl) setAvatarUrl(res.avatarUrl)
-      else Alert.alert('Upload failed', res.error || 'Please try again.')
+      if (res.success && res.avatarUrl) {
+        haptics.success()
+        setAvatarUrl(res.avatarUrl)
+      } else Alert.alert('Upload failed', res.error || 'Please try again.')
     } finally {
       setAvatarBusy(false)
     }
@@ -295,6 +311,7 @@ export default function EditProfileScreen({ navigation }) {
         }
       }
 
+      haptics.success()
       navigation.goBack()
     } catch (err) {
       console.error(err)
@@ -306,17 +323,20 @@ export default function EditProfileScreen({ navigation }) {
 
   if (loading) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={colors.profileAccent} />
+      <View style={styles.flex}>
+        <LoadingState />
       </View>
     )
   }
 
+  const blur = (name) => setFocusedField((f) => (f === name ? null : f))
+  const closeHoodSheet = () => setHoodModalOpen(false)
+  const saveBlocked = saving || !!usernameError
+
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <View style={styles.flex}>
+      {/* The scroll view makes room for the keyboard itself and keeps the field being typed in
+          above it (iOS); Android resizes the window. */}
       <ScrollView
         style={styles.container}
         contentContainerStyle={[
@@ -324,171 +344,273 @@ export default function EditProfileScreen({ navigation }) {
           { paddingBottom: Math.max(spacing.xl, insets.bottom) + spacing.lg },
         ]}
         keyboardShouldPersistTaps="always"
+        automaticallyAdjustKeyboardInsets
       >
-        <Text style={styles.label}>Profile photo</Text>
-        <View style={styles.avatarBlock}>
-          <View style={styles.avatarCircle}>
-            {avatarUrl ? (
-              <Image source={{ uri: avatarUrl }} style={styles.avatarImg} resizeMode="cover" />
-            ) : (
-              <Text style={styles.avatarInitial}>{displayInitial()}</Text>
-            )}
-            {avatarBusy ? (
-              <View style={styles.avatarBusyOverlay}>
-                <ActivityIndicator color="#fff" />
-              </View>
-            ) : null}
+        <FadeInView>
+          <Text style={styles.label}>Profile photo</Text>
+          <View style={styles.avatarBlock}>
+            <View style={styles.avatarCircle}>
+              {avatarUrl ? (
+                <Image source={{ uri: avatarUrl }} style={styles.avatarImg} resizeMode="cover" />
+              ) : (
+                <Text style={styles.avatarInitial}>{displayInitial()}</Text>
+              )}
+              {avatarBusy ? (
+                <View style={styles.avatarBusyOverlay}>
+                  <ActivityIndicator size="small" color={colors.textOnDark} />
+                </View>
+              ) : null}
+            </View>
+            <View style={styles.avatarActions}>
+              <PressableScale
+                style={styles.avatarAction}
+                dimTo={0.6}
+                haptic="tap"
+                onPress={pickProfilePhoto}
+                disabled={avatarBusy}
+                accessibilityRole="button"
+              >
+                <Text style={styles.avatarLink}>{avatarUrl ? 'Change photo' : 'Add photo'}</Text>
+              </PressableScale>
+              {avatarUrl ? (
+                <PressableScale
+                  style={styles.avatarAction}
+                  dimTo={0.6}
+                  onPress={confirmRemovePhoto}
+                  disabled={avatarBusy}
+                  accessibilityRole="button"
+                  accessibilityLabel="Remove profile photo"
+                >
+                  <Text style={styles.avatarRemove}>Remove</Text>
+                </PressableScale>
+              ) : null}
+            </View>
           </View>
-          <View style={styles.avatarActions}>
-            <TouchableOpacity onPress={pickProfilePhoto} disabled={avatarBusy} activeOpacity={0.7}>
-              <Text style={styles.avatarLink}>{avatarUrl ? 'Change photo' : 'Add photo'}</Text>
-            </TouchableOpacity>
-            {avatarUrl ? (
-              <TouchableOpacity onPress={confirmRemovePhoto} disabled={avatarBusy} activeOpacity={0.7}>
-                <Text style={styles.avatarRemove}>Remove</Text>
-              </TouchableOpacity>
-            ) : null}
+
+          <Text style={styles.label}>First name</Text>
+          <TextInput
+            style={[styles.input, focusedField === 'first' && styles.inputFocused]}
+            value={firstName}
+            onChangeText={setFirstName}
+            placeholder="First name"
+            placeholderTextColor={colors.textMuted}
+            autoCapitalize="words"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => lastNameRef.current?.focus()}
+            onFocus={() => setFocusedField('first')}
+            onBlur={() => blur('first')}
+            accessibilityLabel="First name"
+          />
+
+          <Text style={styles.label}>Last name</Text>
+          <TextInput
+            ref={lastNameRef}
+            style={[styles.input, focusedField === 'last' && styles.inputFocused]}
+            value={lastName}
+            onChangeText={setLastName}
+            placeholder="Last name"
+            placeholderTextColor={colors.textMuted}
+            autoCapitalize="words"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => usernameRef.current?.focus()}
+            onFocus={() => setFocusedField('last')}
+            onBlur={() => blur('last')}
+            accessibilityLabel="Last name"
+          />
+
+          <Text style={styles.label}>Username</Text>
+          <TextInput
+            ref={usernameRef}
+            style={[
+              styles.input,
+              focusedField === 'username' && styles.inputFocused,
+              usernameError ? styles.inputError : null,
+            ]}
+            value={username}
+            onChangeText={(t) => {
+              setUsername(t.replace(/[^a-zA-Z0-9_]/g, '').toLowerCase())
+              setUsernameError('')
+            }}
+            placeholder="your_handle"
+            placeholderTextColor={colors.textMuted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="done"
+            onFocus={() => setFocusedField('username')}
+            onBlur={() => blur('username')}
+            accessibilityLabel="Username"
+          />
+          {usernameError ? (
+            <Text style={styles.errorText} accessibilityRole="alert">
+              {usernameError}
+            </Text>
+          ) : null}
+          <Text style={styles.hint}>3–30 characters, letters, numbers, underscores.</Text>
+
+          <Text style={styles.label}>Home address</Text>
+          <View style={styles.addressWrap}>
+            <AddressAutocompleteField
+              value={homeAddress}
+              onChangeText={setHomeAddress}
+              placeholder={hasAddressAutocomplete() ? 'Start typing your address' : 'Street, city, state'}
+              placeholderTextColor={colors.textMuted}
+              predictions={addressFieldFocused ? addressPredictions : []}
+              predictionsLoading={addressFieldFocused && addressPredLoading}
+              onSelectPrediction={(p) => {
+                setPickedAddressPlace({ placeId: p.placeId, description: p.description })
+                setHomeAddress(p.description)
+                setAddressPredictions([])
+              }}
+              onInputFocus={onAddressFocus}
+              onInputBlur={onAddressBlur}
+              multiline
+              minHeight={72}
+              chromeStyle={styles.addressChrome}
+            />
           </View>
-        </View>
+          <Text style={styles.hint}>We use this to suggest neighborhoods and nearby spots.</Text>
 
-        <Text style={styles.label}>First name</Text>
-        <TextInput
-          style={styles.input}
-          value={firstName}
-          onChangeText={setFirstName}
-          placeholder="First name"
-          placeholderTextColor={colors.textMuted}
-          autoCapitalize="words"
-        />
+          <Text style={styles.label}>Home neighborhood</Text>
+          <PressableScale
+            style={styles.selectBtn}
+            scaleTo={pressScale.card}
+            haptic="tap"
+            onPress={() => setHoodModalOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Home neighborhood, ${homeNeighborhood || 'None'}`}
+          >
+            <Text style={homeNeighborhood ? styles.selectValue : styles.selectPlaceholder} numberOfLines={1}>
+              {homeNeighborhood || 'None'}
+            </Text>
+            <ChevronDown size={18} color={colors.textSecondary} strokeWidth={1.75} />
+          </PressableScale>
+          <Text style={styles.hint}>Used for default recommendations in Chicago.</Text>
 
-        <Text style={styles.label}>Last name</Text>
-        <TextInput
-          style={styles.input}
-          value={lastName}
-          onChangeText={setLastName}
-          placeholder="Last name"
-          placeholderTextColor={colors.textMuted}
-          autoCapitalize="words"
-        />
-
-        <Text style={styles.label}>Username</Text>
-        <TextInput
-          style={[styles.input, usernameError ? styles.inputError : null]}
-          value={username}
-          onChangeText={(t) => {
-            setUsername(t.replace(/[^a-zA-Z0-9_]/g, '').toLowerCase())
-            setUsernameError('')
-          }}
-          placeholder="your_handle"
-          placeholderTextColor={colors.textMuted}
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-        {usernameError ? <Text style={styles.errorText}>{usernameError}</Text> : null}
-        <Text style={styles.hint}>3–30 characters, letters, numbers, underscores.</Text>
-
-        <Text style={styles.label}>Home address</Text>
-        <AddressAutocompleteField
-          value={homeAddress}
-          onChangeText={setHomeAddress}
-          placeholder={hasAddressAutocomplete() ? 'Start typing your address' : 'Street, city, state'}
-          placeholderTextColor={colors.textMuted}
-          predictions={addressFieldFocused ? addressPredictions : []}
-          predictionsLoading={addressFieldFocused && addressPredLoading}
-          onSelectPrediction={(p) => {
-            setPickedAddressPlace({ placeId: p.placeId, description: p.description })
-            setHomeAddress(p.description)
-            setAddressPredictions([])
-          }}
-          onInputFocus={onAddressFocus}
-          onInputBlur={onAddressBlur}
-          multiline
-          minHeight={72}
-        />
-        <Text style={styles.hint}>We use this to suggest neighborhoods and nearby spots.</Text>
-
-        <Text style={styles.label}>Home neighborhood</Text>
-        <TouchableOpacity style={styles.selectBtn} onPress={() => setHoodModalOpen(true)} activeOpacity={0.7}>
-          <Text style={homeNeighborhood ? styles.selectValue : styles.selectPlaceholder}>
-            {homeNeighborhood || 'None'}
-          </Text>
-          <Text style={styles.chev}>▼</Text>
-        </TouchableOpacity>
-        <Text style={styles.hint}>Used for default recommendations in Chicago.</Text>
-
-        <TouchableOpacity
-          style={[styles.saveBtn, saving && styles.saveBtnDisabled]}
-          onPress={handleSave}
-          disabled={saving || !!usernameError}
-          activeOpacity={0.85}
-        >
-          {saving ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.saveText}>Save</Text>
-          )}
-        </TouchableOpacity>
+          {/* The dimming sits on a wrapper: PressableScale drives the button's own opacity. */}
+          <View style={[styles.saveWrap, saveBlocked && !saving ? styles.saveBtnOff : null]}>
+            <PressableScale
+              style={styles.saveBtn}
+              onPress={handleSave}
+              disabled={saveBlocked}
+              accessibilityRole="button"
+              accessibilityLabel="Save"
+              accessibilityState={{ disabled: saveBlocked, busy: saving }}
+            >
+              {saving ? (
+                <ActivityIndicator size="small" color={colors.textOnDark} />
+              ) : (
+                <Text style={styles.saveText}>Save</Text>
+              )}
+            </PressableScale>
+          </View>
+        </FadeInView>
       </ScrollView>
 
-      <Modal visible={hoodModalOpen} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
+      <Modal
+        visible={hoodSheet.mounted}
+        transparent
+        statusBarTranslucent
+        animationType="none"
+        onRequestClose={closeHoodSheet}
+      >
+        <View style={styles.modalRoot}>
+          <Animated.View style={[styles.modalBackdrop, { opacity: hoodSheet.progress }]}>
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={closeHoodSheet}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+            />
+          </Animated.View>
+          <Animated.View
+            style={[
+              styles.modalSheet,
+              { paddingBottom: Math.max(insets.bottom, spacing.lg) },
+              hoodSheet.reduced
+                ? { opacity: hoodSheet.progress }
+                : {
+                    transform: [
+                      {
+                        translateY: hoodSheet.progress.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [windowHeight * 0.72, 0],
+                        }),
+                      },
+                    ],
+                  },
+            ]}
+          >
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Home neighborhood</Text>
-              <TouchableOpacity onPress={() => setHoodModalOpen(false)}>
+              <Text style={styles.modalTitle} accessibilityRole="header">
+                Home neighborhood
+              </Text>
+              <PressableScale style={styles.modalDoneBtn} dimTo={0.6} onPress={closeHoodSheet} accessibilityRole="button">
                 <Text style={styles.modalDone}>Done</Text>
-              </TouchableOpacity>
+              </PressableScale>
             </View>
-            <TouchableOpacity
-              style={styles.modalRow}
+            <Pressable
+              style={({ pressed }) => [styles.modalRow, pressed && styles.modalRowPressed]}
               onPress={() => {
+                haptics.selection()
                 setHomeNeighborhood('')
                 setHoodModalOpen(false)
               }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: !homeNeighborhood }}
             >
               <Text style={styles.modalRowText}>None</Text>
-            </TouchableOpacity>
+              {!homeNeighborhood ? <Check size={18} color={colors.browseAccent} strokeWidth={2} /> : null}
+            </Pressable>
             <FlatList
               data={neighborhoods}
               keyExtractor={(item) => String(item.neighborhood_id)}
               style={styles.modalList}
               renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={styles.modalRow}
+                <Pressable
+                  style={({ pressed }) => [styles.modalRow, pressed && styles.modalRowPressed]}
                   onPress={() => {
+                    haptics.selection()
                     setHomeNeighborhood(item.name)
                     setHoodModalOpen(false)
                   }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: item.name === homeNeighborhood }}
                 >
-                  <Text style={styles.modalRowText}>{item.name}</Text>
-                </TouchableOpacity>
+                  <Text style={styles.modalRowText} numberOfLines={1}>
+                    {item.name}
+                  </Text>
+                  {item.name === homeNeighborhood ? (
+                    <Check size={18} color={colors.browseAccent} strokeWidth={2} />
+                  ) : null}
+                </Pressable>
               )}
             />
-          </View>
+          </Animated.View>
         </View>
       </Modal>
-    </KeyboardAvoidingView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: colors.background },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background },
+  flex: { flex: 1, backgroundColor: colors.backgroundCanvas },
   container: { flex: 1 },
-  content: { padding: spacing.lg, paddingTop: spacing.md },
+  content: { paddingHorizontal: spacing.xl, paddingTop: spacing.lg },
   avatarBlock: {
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: spacing.lg,
-    gap: spacing.md,
+    gap: spacing.base,
   },
   avatarCircle: {
     width: 88,
     height: 88,
     borderRadius: 44,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: 'rgba(228,228,231,0.9)',
+    backgroundColor: colors.backgroundMuted,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderInput,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
@@ -496,8 +618,8 @@ const styles = StyleSheet.create({
   avatarImg: { width: '100%', height: '100%' },
   avatarInitial: {
     fontSize: fontSizes['3xl'],
-    fontFamily: fontFamilies.fraunces,
-    color: colors.textMuted,
+    fontFamily: fontFamilies.frauncesRegular,
+    color: colors.textSecondary,
   },
   avatarBusyOverlay: {
     ...StyleSheet.absoluteFill,
@@ -505,83 +627,132 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarActions: { flex: 1, gap: spacing.sm },
+  // Two text actions, each a full 44 pt target; together they are as tall as the photo.
+  avatarActions: { flex: 1 },
+  avatarAction: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   avatarLink: {
-    fontSize: fontSizes.base,
-    fontFamily: fontFamilies.interMedium,
-    color: colors.profileAccent,
+    fontSize: fontSizes.sm,
+    fontFamily: fontFamilies.interSemiBold,
+    color: colors.browseAccent,
   },
   avatarRemove: {
     fontSize: fontSizes.sm,
     fontFamily: fontFamilies.interMedium,
-    color: colors.textMuted,
+    color: colors.textSecondary,
   },
   label: {
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.interMedium,
+    fontSize: fontSizes.meta,
+    lineHeight: 14,
+    fontFamily: fontFamilies.interSemiBold,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
     color: colors.textSecondary,
-    marginBottom: spacing.xs,
+    marginBottom: spacing.sm,
   },
-  inputError: { borderColor: '#b91c1c' },
-  errorText: { fontSize: fontSizes.xs, color: '#b91c1c', marginBottom: spacing.sm },
   input: {
+    minHeight: 48,
     borderWidth: 1,
-    borderColor: 'rgba(228,228,231,0.9)',
-    borderRadius: 8,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    borderColor: colors.borderInput,
+    paddingHorizontal: spacing.base,
+    paddingVertical: spacing.md,
     fontSize: fontSizes.base,
+    fontFamily: fontFamilies.inter,
     color: colors.textPrimary,
-    marginBottom: spacing.md,
-    backgroundColor: colors.surface,
+    marginBottom: spacing.lg,
+    backgroundColor: colors.backgroundElevated,
   },
-  hint: { fontSize: fontSizes.xs, color: colors.textMuted, marginBottom: spacing.md, lineHeight: 18 },
+  inputFocused: { borderColor: colors.textPrimary },
+  inputError: { borderColor: authColors.error },
+  // Notes under a field sit close to it (the field's own bottom margin is pulled back).
+  errorText: {
+    marginTop: -spacing.md,
+    marginBottom: spacing.base,
+    fontSize: fontSizes.xs,
+    lineHeight: 18,
+    fontFamily: fontFamilies.inter,
+    color: authColors.error,
+  },
+  hint: {
+    marginTop: -spacing.md,
+    marginBottom: spacing.lg,
+    fontSize: fontSizes.xs,
+    lineHeight: 18,
+    fontFamily: fontFamilies.inter,
+    color: colors.textSecondary,
+  },
+  addressWrap: { marginBottom: spacing.lg },
+  addressChrome: { borderColor: colors.borderInput },
   selectBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.sm,
+    minHeight: 48,
     borderWidth: 1,
-    borderColor: 'rgba(228,228,231,0.9)',
-    borderRadius: 8,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    backgroundColor: colors.surface,
-    marginBottom: spacing.xs,
-  },
-  selectValue: { fontSize: fontSizes.base, color: colors.textPrimary, flex: 1 },
-  selectPlaceholder: { fontSize: fontSizes.base, color: colors.textMuted, flex: 1 },
-  chev: { fontSize: 10, color: colors.textMuted, marginLeft: 8 },
-  saveBtn: {
-    backgroundColor: colors.profileAccent,
-    borderRadius: 8,
+    borderColor: colors.borderInput,
+    paddingHorizontal: spacing.base,
     paddingVertical: spacing.md,
+    backgroundColor: colors.backgroundElevated,
+    marginBottom: spacing.lg,
+  },
+  selectValue: { flex: 1, fontSize: fontSizes.base, fontFamily: fontFamilies.inter, color: colors.textPrimary },
+  selectPlaceholder: { flex: 1, fontSize: fontSizes.base, fontFamily: fontFamilies.inter, color: colors.textMuted },
+  saveWrap: { marginTop: spacing.sm },
+  saveBtn: {
+    height: 52,
     alignItems: 'center',
-    marginTop: spacing.lg,
+    justifyContent: 'center',
+    backgroundColor: colors.browseAccent,
   },
-  saveBtnDisabled: { opacity: 0.7 },
-  saveText: { color: '#fff', fontSize: fontSizes.base, fontFamily: fontFamilies.interMedium },
-  modalOverlay: {
-    flex: 1,
+  saveBtnOff: { opacity: 0.45 },
+  saveText: {
+    fontSize: fontSizes.xs,
+    fontFamily: fontFamilies.interBold,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    color: colors.textOnDark,
+  },
+  modalRoot: { flex: 1, justifyContent: 'flex-end' },
+  modalBackdrop: {
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.45)',
-    justifyContent: 'flex-end',
   },
+  // A sheet floats, so it keeps a shadow; like everything else in the app its corners are square.
   modalSheet: {
-    backgroundColor: colors.background,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
+    backgroundColor: colors.backgroundElevated,
     maxHeight: '72%',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -6 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 12,
   },
   modalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(228,228,231,0.6)',
+    minHeight: 56,
+    paddingLeft: spacing.xl,
+    paddingRight: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
-  modalTitle: { fontSize: fontSizes.lg, fontFamily: fontFamilies.fraunces, color: colors.textPrimary },
-  modalDone: { fontSize: fontSizes.base, color: colors.profileAccent, fontFamily: fontFamilies.interMedium },
-  modalList: { maxHeight: 400 },
-  modalRow: { paddingVertical: spacing.md, paddingHorizontal: spacing.lg, borderBottomWidth: 1, borderBottomColor: 'rgba(228,228,231,0.4)' },
-  modalRowText: { fontSize: fontSizes.base, color: colors.textPrimary },
+  modalTitle: { fontSize: fontSizes.xl, lineHeight: 26, fontFamily: fontFamilies.frauncesRegular, color: colors.textPrimary },
+  modalDoneBtn: { minWidth: 44, minHeight: 44, paddingHorizontal: spacing.base, alignItems: 'center', justifyContent: 'center' },
+  modalDone: { fontSize: fontSizes.sm, color: colors.browseAccent, fontFamily: fontFamilies.interSemiBold },
+  // Gives way first when the sheet is short of room, so the list scrolls inside the sheet.
+  modalList: { maxHeight: 400, flexShrink: 1 },
+  modalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    minHeight: 48,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.xl,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  modalRowPressed: { backgroundColor: 'rgba(24,24,27,0.04)' },
+  modalRowText: { flex: 1, fontSize: fontSizes.base, fontFamily: fontFamilies.inter, color: colors.textPrimary },
 })

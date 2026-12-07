@@ -1,6 +1,8 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
+import { Platform, StyleSheet } from 'react-native'
 import { colors, fontSizes, fontFamilies } from '../theme'
+import { haptics } from '../utils/haptics'
 import { TabIcon } from '../components/TabIcons'
 import NotificationsBellButton from '../components/NotificationsBellButton'
 import BrowseScreen from '../screens/BrowseScreen'
@@ -108,6 +110,12 @@ function ProfileStack() {
 export default function TabNavigator() {
   return (
     <Tab.Navigator
+      // A light tick when moving to another tab; nothing when re-tapping the one you are on.
+      screenListeners={({ navigation }) => ({
+        tabPress: () => {
+          if (!navigation.isFocused()) haptics.selection()
+        },
+      })}
       screenOptions={({ route }) => ({
         // Was true (duplicated) — combined with ChatScreen's own KeyboardAvoidingView, the tab bar
         // hide animation and the screen's padding animation were two independent, unsynchronized
@@ -116,10 +124,15 @@ export default function TabNavigator() {
         tabBarHideOnKeyboard: false,
         tabBarIcon: ({ focused, color }) => <TabIcon label={route.name} focused={focused} color={color} />,
         tabBarActiveTintColor: colors.browseAccent,
-        tabBarInactiveTintColor: colors.textMuted,
+        // Was textMuted, which is too faint to read against the bar.
+        tabBarInactiveTintColor: colors.textSecondary,
         tabBarStyle: {
-          backgroundColor: 'rgba(255,255,255,0.9)',
-          borderTopColor: 'rgba(228,228,231,0.5)',
+          // Android draws a shadow box behind a see-through bar, which showed as a pale rectangle
+          // inside it. A solid bar with no elevation there; the translucent one stays on iOS.
+          backgroundColor: Platform.OS === 'android' ? colors.backgroundElevated : 'rgba(255,255,255,0.92)',
+          borderTopColor: colors.border,
+          borderTopWidth: StyleSheet.hairlineWidth,
+          elevation: 0,
         },
         tabBarLabelStyle: {
           fontSize: fontSizes.micro,

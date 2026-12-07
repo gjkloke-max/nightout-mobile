@@ -7,10 +7,12 @@
  * so raising the minimum reaches people who keep the app open.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, Modal, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Animated, AppState, Modal, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { checkForUpdate, dismissUpdate, openStore } from '../lib/appUpdate'
-import { colors, fontFamilies, spacing } from '../theme'
+import { colors, fontFamilies, fontSizes, spacing } from '../theme'
+import { usePresence } from '../hooks/usePresence'
+import PressableScale from './ui/PressableScale'
 
 /** Returning to the foreground re-checks, but not more often than this. */
 const RECHECK_MS = 60 * 1000
@@ -24,6 +26,8 @@ export default function AppUpdateGate({ children }) {
   const [storeFailed, setStoreFailed] = useState(false)
   const lastCheck = useRef(0)
   const checking = useRef(false)
+  // The "update available" sheet: the backdrop fades while the sheet itself slides.
+  const sheet = usePresence(update.status === 'available')
 
   const check = useCallback(async () => {
     if (checking.current || Date.now() - lastCheck.current < RECHECK_MS) return
@@ -64,11 +68,15 @@ export default function AppUpdateGate({ children }) {
             Update required
           </Text>
           <Text style={styles.body}>{update.message || REQUIRED_TEXT}</Text>
-          {storeFailed ? <Text style={styles.error}>Couldn’t open the store. Open it and search for Brio to update.</Text> : null}
+          {storeFailed ? (
+            <Text style={styles.error} accessibilityRole="alert">
+              Couldn’t open the store. Open it and search for Brio to update.
+            </Text>
+          ) : null}
         </View>
-        <Pressable style={styles.primaryBtn} onPress={goToStore} accessibilityRole="button">
+        <PressableScale style={styles.primaryBtn} haptic="tap" onPress={goToStore} accessibilityRole="button">
           <Text style={styles.primaryBtnText}>Update</Text>
-        </Pressable>
+        </PressableScale>
       </View>
     )
   }
@@ -76,25 +84,58 @@ export default function AppUpdateGate({ children }) {
   return (
     <View style={styles.fill}>
       {children}
-      <Modal visible={update.status === 'available'} transparent animationType="slide" onRequestClose={notNow}>
-        <Pressable style={styles.backdrop} onPress={notNow} accessibilityLabel="Dismiss" />
-        <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.xl }]}>
-          <Text style={styles.title} accessibilityRole="header">
-            Update available
-          </Text>
-          <Text style={styles.body}>{update.message || AVAILABLE_TEXT}</Text>
-          {storeFailed ? <Text style={styles.error}>Couldn’t open the store. Open it and search for Brio to update.</Text> : null}
-          <Pressable style={styles.primaryBtn} onPress={goToStore} accessibilityRole="button">
-            <Text style={styles.primaryBtnText}>Update</Text>
-          </Pressable>
-          <Pressable style={styles.secondaryBtn} onPress={notNow} accessibilityRole="button">
-            <Text style={styles.secondaryBtnText}>Not now</Text>
-          </Pressable>
+      <Modal visible={sheet.mounted} transparent statusBarTranslucent animationType="none" onRequestClose={notNow}>
+        <View style={styles.modalRoot}>
+          <Animated.View style={[styles.backdrop, { opacity: sheet.progress }]}>
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={notNow}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss"
+            />
+          </Animated.View>
+          <Animated.View
+            style={[
+              styles.sheet,
+              { paddingBottom: insets.bottom + spacing.lg },
+              sheet.reduced
+                ? { opacity: sheet.progress }
+                : {
+                    transform: [
+                      {
+                        translateY: sheet.progress.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [SHEET_TRAVEL, 0],
+                        }),
+                      },
+                    ],
+                  },
+            ]}
+          >
+            <Text style={styles.title} accessibilityRole="header">
+              Update available
+            </Text>
+            <Text style={styles.body}>{update.message || AVAILABLE_TEXT}</Text>
+            {storeFailed ? (
+              <Text style={styles.error} accessibilityRole="alert">
+                Couldn’t open the store. Open it and search for Brio to update.
+              </Text>
+            ) : null}
+            <PressableScale style={styles.primaryBtn} haptic="tap" onPress={goToStore} accessibilityRole="button">
+              <Text style={styles.primaryBtnText}>Update</Text>
+            </PressableScale>
+            <PressableScale style={styles.secondaryBtn} dimTo={0.6} onPress={notNow} accessibilityRole="button">
+              <Text style={styles.secondaryBtnText}>Not now</Text>
+            </PressableScale>
+          </Animated.View>
         </View>
       </Modal>
     </View>
   )
 }
+
+/** Roughly the sheet's height: how far it travels up into place. */
+const SHEET_TRAVEL = 360
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
@@ -106,24 +147,36 @@ const styles = StyleSheet.create({
   },
   requiredBody: { flex: 1, justifyContent: 'center' },
   requiredTitle: { fontSize: 32, lineHeight: 38, fontFamily: fontFamilies.frauncesRegular, color: colors.textPrimary, marginBottom: spacing.md },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
+  modalRoot: { flex: 1, justifyContent: 'flex-end' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.4)' },
+  // A sheet floats, so it keeps a shadow; like everything else in the app its corners are square.
   sheet: {
     backgroundColor: colors.backgroundElevated,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: spacing.xl,
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.xl,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -6 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 12,
   },
-  title: { fontSize: 20, fontFamily: fontFamilies.frauncesRegular, color: colors.textPrimary, marginBottom: spacing.sm },
+  title: { fontSize: fontSizes.xl, lineHeight: 26, fontFamily: fontFamilies.frauncesRegular, color: colors.textPrimary, marginBottom: spacing.sm },
   body: { fontSize: 15, lineHeight: 22, fontFamily: fontFamilies.inter, color: colors.textSecondary },
   error: { color: colors.error, fontSize: 13, lineHeight: 18, fontFamily: fontFamilies.inter, marginTop: spacing.md },
   primaryBtn: {
-    marginTop: spacing.lg,
-    backgroundColor: colors.textPrimary,
-    borderRadius: 12,
-    paddingVertical: spacing.md,
+    marginTop: spacing.xl,
+    minHeight: 52,
     alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.browseAccent,
   },
-  primaryBtnText: { color: colors.backgroundElevated, fontSize: 15, fontFamily: fontFamilies.interMedium },
-  secondaryBtn: { marginTop: spacing.sm, paddingVertical: spacing.md, alignItems: 'center' },
-  secondaryBtnText: { color: colors.textSecondary, fontSize: 14, fontFamily: fontFamilies.inter },
+  primaryBtnText: {
+    color: colors.textOnDark,
+    fontSize: fontSizes.xs,
+    fontFamily: fontFamilies.interBold,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+  },
+  secondaryBtn: { marginTop: spacing.xs, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  secondaryBtnText: { color: colors.textSecondary, fontSize: fontSizes.sm, fontFamily: fontFamilies.interMedium },
 })

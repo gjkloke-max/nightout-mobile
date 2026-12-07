@@ -2,7 +2,6 @@ import {
   View,
   Text,
   StyleSheet,
-  Pressable,
   ActivityIndicator,
   Linking,
   Image,
@@ -21,11 +20,14 @@ import {
   AppleAuthenticationButtonStyle,
 } from 'expo-apple-authentication'
 import { authColors, authFonts, authSpacing } from '../../theme/authTheme'
+import { AUTH_BUTTON_HEIGHT } from '../../theme/onboardingLayout'
+import { durations, easings } from '../../theme/motion'
+import PressableScale from '../../components/ui/PressableScale'
 import { useAuth } from '../../contexts/AuthContext'
 import { config } from '../../lib/config'
 import { onPendingLink, parseIncomingLink, peekPendingLink } from '../../services/incomingLinks'
 
-const BUTTON_HEIGHT = 54
+const BUTTON_HEIGHT = AUTH_BUTTON_HEIGHT
 
 /** Google's own four-colour "G", as its sign-in guidelines ask for (not a one-colour glyph). */
 function GoogleMark({ size = 20 }) {
@@ -69,9 +71,10 @@ function useEntrance() {
           actions.setValue(1)
           return
         }
-        Animated.stagger(140, [
-          Animated.timing(hero, { toValue: 1, duration: 520, useNativeDriver: true }),
-          Animated.timing(actions, { toValue: 1, duration: 520, useNativeDriver: true }),
+        // The app's own timings (theme/motion): the longest of them, landing softly.
+        Animated.stagger(durations.fast, [
+          Animated.timing(hero, { toValue: 1, duration: durations.sheetIn, easing: easings.out, useNativeDriver: true }),
+          Animated.timing(actions, { toValue: 1, duration: durations.sheetIn, easing: easings.out, useNativeDriver: true }),
         ]).start()
       })
     return () => {
@@ -180,22 +183,26 @@ export default function LandingScreen({ navigation }) {
           </View>
         )}
 
-        <Pressable
-          style={({ pressed }) => [styles.btn, styles.btnGoogle, pressed && styles.pressed, !idle && busy !== 'google' && styles.dimmed]}
-          onPress={onGoogle}
-          disabled={!idle}
-          accessibilityRole="button"
-          accessibilityLabel="Continue with Google"
-        >
-          {busy === 'google' ? (
-            <ActivityIndicator color={authColors.textPrimary} />
-          ) : (
-            <View style={styles.btnRow}>
-              <GoogleMark size={19} />
-              <Text style={styles.btnGoogleText}>Continue with Google</Text>
-            </View>
-          )}
-        </Pressable>
+        {/* The dimming sits on a wrapper: PressableScale drives the button's own opacity. */}
+        <View style={!idle && busy !== 'google' ? styles.dimmed : null}>
+          <PressableScale
+            style={[styles.btn, styles.btnGoogle]}
+            onPress={onGoogle}
+            disabled={!idle}
+            accessibilityRole="button"
+            accessibilityLabel="Continue with Google"
+            accessibilityState={{ disabled: !idle, busy: busy === 'google' }}
+          >
+            {busy === 'google' ? (
+              <ActivityIndicator color={authColors.textPrimary} />
+            ) : (
+              <View style={styles.btnRow}>
+                <GoogleMark size={19} />
+                <Text style={styles.btnGoogleText}>Continue with Google</Text>
+              </View>
+            )}
+          </PressableScale>
+        </View>
 
         <View style={styles.orRow}>
           <View style={styles.orLine} />
@@ -203,27 +210,30 @@ export default function LandingScreen({ navigation }) {
           <View style={styles.orLine} />
         </View>
 
-        <Pressable
-          style={({ pressed }) => [styles.btn, styles.btnEmail, pressed && styles.pressed, !idle && styles.dimmed]}
-          onPress={() => navigation.navigate('GetStarted')}
-          disabled={!idle}
-          accessibilityRole="button"
-        >
-          <Text style={styles.btnEmailText}>Sign up with email</Text>
-        </Pressable>
+        <View style={!idle ? styles.dimmed : null}>
+          <PressableScale
+            style={[styles.btn, styles.btnEmail]}
+            onPress={() => navigation.navigate('GetStarted')}
+            disabled={!idle}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !idle }}
+          >
+            <Text style={styles.btnEmailText}>Sign up with email</Text>
+          </PressableScale>
+        </View>
 
-        <Pressable
+        <PressableScale
           style={styles.linkWrap}
+          dimTo={0.6}
           onPress={() => navigation.navigate('SignIn')}
           disabled={!idle}
-          hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Already have an account? Sign in"
         >
           <Text style={styles.linkText}>
             Already have an account? <Text style={styles.linkAccent}>Sign in</Text>
           </Text>
-        </Pressable>
+        </PressableScale>
 
         <Text style={styles.legal}>
           By continuing, you agree to our{' '}
@@ -257,7 +267,7 @@ const styles = StyleSheet.create({
   mark: { width: 132, height: 132, resizeMode: 'contain' },
   markCompact: { width: 104, height: 104, resizeMode: 'contain' },
   wordmark: {
-    fontFamily: 'Fraunces_600SemiBold',
+    fontFamily: authFonts.frauncesSemiBold,
     fontSize: 60,
     lineHeight: 66,
     letterSpacing: -1.2,
@@ -274,7 +284,7 @@ const styles = StyleSheet.create({
     marginBottom: authSpacing.md,
   },
   tagline: {
-    fontFamily: 'Fraunces_400Regular_Italic',
+    fontFamily: authFonts.frauncesItalic,
     fontSize: 18,
     lineHeight: 24,
     color: authColors.textSecondary,
@@ -283,7 +293,7 @@ const styles = StyleSheet.create({
   sharedNote: {
     marginTop: 20,
     paddingHorizontal: 12,
-    fontFamily: 'Inter_500Medium',
+    fontFamily: authFonts.interMedium,
     fontSize: 15,
     lineHeight: 21,
     color: authColors.textPrimary,
@@ -314,7 +324,7 @@ const styles = StyleSheet.create({
   btnGoogle: {
     backgroundColor: authColors.surface,
     borderWidth: 1,
-    borderColor: '#D5D2CC',
+    borderColor: authColors.borderStrong,
   },
   btnGoogleText: {
     fontFamily: authFonts.interSemi,
@@ -329,18 +339,18 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: authColors.onAccent,
   },
-  pressed: { opacity: 0.85 },
   dimmed: { opacity: 0.5 },
   orRow: { flexDirection: 'row', alignItems: 'center', gap: authSpacing.md, marginVertical: 2 },
-  orLine: { flex: 1, height: 1, backgroundColor: '#DDD9D2' },
+  orLine: { flex: 1, height: 1, backgroundColor: authColors.hairline },
   orText: {
     fontFamily: authFonts.interMedium,
     fontSize: 11,
     letterSpacing: 1.6,
     color: authColors.textMuted,
   },
-  linkWrap: { alignItems: 'center', paddingVertical: authSpacing.sm, marginTop: 2 },
-  linkText: { fontFamily: authFonts.inter, fontSize: 15, color: authColors.textSecondary },
+  // A full 44 pt target for the one text link on the screen.
+  linkWrap: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  linkText: { fontFamily: authFonts.inter, fontSize: 15, lineHeight: 20, color: authColors.textSecondary },
   linkAccent: { fontFamily: authFonts.interSemi, color: authColors.accent },
   legal: {
     fontFamily: authFonts.inter,

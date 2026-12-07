@@ -3,22 +3,26 @@ import {
   View,
   Text,
   TextInput,
-  Pressable,
   ScrollView,
   StyleSheet,
   ActivityIndicator,
-  Image,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native'
 import { useNavigation, useRoute } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Search } from 'lucide-react-native'
+import { Check, Search, Trash2, X } from 'lucide-react-native'
 import { searchVenuesByName, fetchVenuesByIds } from '../lib/venueService'
 import { createList, addVenueToList } from '../utils/venueLists'
 import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 import { LIST_BUILDER_ORIGIN_PROFILE, isVenueProfileListBuilderOrigin } from '../constants/listBuilderOrigin'
-import { colors, fontSizes, fontWeights, fontFamilies, spacing } from '../theme'
+import { colors, fontSizes, fontFamilies, spacing } from '../theme'
+import { pressScale } from '../theme/motion'
+import PressableScale from '../components/ui/PressableScale'
+import VenueRow from '../components/ui/VenueRow'
+import { VenueListSkeleton } from '../components/ui/Skeleton'
+import { EmptyState, ErrorNotice } from '../components/ui/StateViews'
+import { haptics } from '../utils/haptics'
 
 const nid = (id) => {
   if (id == null) return null
@@ -49,6 +53,8 @@ export default function CreateListScreen() {
   const [selectedVenues, setSelectedVenues] = useState([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  // Which field has the cursor, for the underline only.
+  const [focusedField, setFocusedField] = useState(null)
 
   const selectedIds = new Set(selectedVenues.map((v) => nid(v.venue_id)).filter(Boolean))
 
@@ -116,6 +122,7 @@ export default function CreateListScreen() {
       if (vid) await addVenueToList(listId, vid)
     }
     setSaving(false)
+    haptics.success()
     if (isFromVenueProfile) {
       navigation.goBack()
     } else {
@@ -129,81 +136,116 @@ export default function CreateListScreen() {
   }
 
   const saveDisabled = saving || !listName.trim()
+  const noResults = !searching && Boolean(searchQuery.trim()) && searchResults.length === 0
 
   return (
     <KeyboardAvoidingView
       style={[styles.root, { paddingTop: insets.top }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      {/* Close and Save stay in the bar at the top, so the keyboard can never cover them. */}
       <View style={styles.topBar}>
-        <Pressable onPress={handleClose} style={styles.topBtn} hitSlop={12}>
-          <Text style={styles.topBtnText}>×</Text>
-        </Pressable>
-        <Pressable
+        <PressableScale
+          onPress={handleClose}
+          style={styles.topBtn}
+          scaleTo={pressScale.icon}
+          dimTo={0.6}
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+        >
+          <X size={22} color={colors.textPrimary} strokeWidth={1.75} />
+        </PressableScale>
+        <PressableScale
           onPress={handleSave}
           disabled={saveDisabled}
-          style={[styles.saveBtn, saveDisabled && styles.saveBtnDisabled]}
+          dimTo={1}
+          style={[styles.saveBtn, saveDisabled && !saving && styles.saveBtnDisabled]}
+          accessibilityRole="button"
+          accessibilityLabel="Save list"
+          accessibilityState={{ disabled: saveDisabled, busy: saving }}
         >
           {saving ? (
-            <ActivityIndicator size="small" color="#fff" />
+            <ActivityIndicator size="small" color={colors.textOnDark} />
           ) : (
-            <Text style={styles.saveBtnText}>SAVE</Text>
+            <Text style={[styles.saveBtnText, saveDisabled && styles.saveBtnTextDisabled]}>SAVE</Text>
           )}
-        </Pressable>
+        </PressableScale>
       </View>
 
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-        <Text style={styles.pageTitle}>New List</Text>
+      <ErrorNotice message={error} style={styles.errorNotice} />
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + spacing['3xl'] }]}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={styles.pageTitle} accessibilityRole="header">
+          New List
+        </Text>
         <Text style={styles.pageSubtitle}>Create your curated collection</Text>
 
         <Text style={styles.label}>LIST NAME</Text>
         <TextInput
-          style={styles.nameInput}
+          style={[styles.nameInput, focusedField === 'name' && styles.fieldFocused]}
           value={listName}
           onChangeText={(t) => {
             setListName(t)
             setError(null)
           }}
           placeholder="e.g. Best Date Spots"
-          placeholderTextColor="#d4d4d8"
+          placeholderTextColor={colors.textMuted}
           maxLength={100}
+          onFocus={() => setFocusedField('name')}
+          onBlur={() => setFocusedField((f) => (f === 'name' ? null : f))}
+          accessibilityLabel="List name"
         />
 
         {selectedVenues.length > 0 && (
           <View style={styles.block}>
             <Text style={styles.label}>YOUR LIST ({selectedVenues.length})</Text>
-            {selectedVenues.map((v) => (
-              <View key={v.venue_id} style={styles.yourRow}>
-                <View style={styles.yourThumb}>
-                  {v.primary_photo_url ? (
-                    <Image source={{ uri: v.primary_photo_url }} style={styles.yourThumbImg} />
-                  ) : (
-                    <View style={styles.yourThumbPh} />
-                  )}
+            <View style={styles.rows}>
+              {selectedVenues.map((v) => (
+                <View key={v.venue_id} style={styles.venueLine}>
+                  <VenueRow
+                    style={styles.venueLineRow}
+                    divider={false}
+                    size="compact"
+                    name={v.name}
+                    photoUrl={v.primary_photo_url}
+                    neighborhood={neighborhoodLabel(v)}
+                  />
+                  <PressableScale
+                    onPress={() => handleRemove(v.venue_id)}
+                    style={styles.removeBtn}
+                    scaleTo={pressScale.icon}
+                    dimTo={0.6}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${v.name || 'venue'}`}
+                  >
+                    <Trash2 size={18} color={colors.textSecondary} strokeWidth={1.75} />
+                  </PressableScale>
                 </View>
-                <View style={styles.yourBody}>
-                  <Text style={styles.yourName} numberOfLines={1}>
-                    {v.name}
-                  </Text>
-                  <Text style={styles.yourMeta}>{neighborhoodLabel(v)}</Text>
-                </View>
-                <Pressable onPress={() => handleRemove(v.venue_id)} hitSlop={8}>
-                  <Text style={styles.removeIcon}>🗑</Text>
-                </Pressable>
-              </View>
-            ))}
+              ))}
+            </View>
           </View>
         )}
 
         <Text style={styles.label}>ADD PLACES</Text>
-        <View style={styles.searchWrap}>
-          <Search size={18} color="#9f9fa9" style={styles.searchIcon} />
+        <View style={[styles.searchWrap, focusedField === 'search' && styles.fieldFocused]}>
+          <Search size={18} color={colors.borderInput} strokeWidth={2} style={styles.searchIcon} />
           <TextInput
             style={styles.searchInput}
             value={searchQuery}
             onChangeText={setSearchQuery}
             placeholder="Search venues..."
-            placeholderTextColor="#9f9fa9"
+            placeholderTextColor={colors.textTag}
+            autoCorrect={false}
+            returnKeyType="search"
+            onFocus={() => setFocusedField('search')}
+            onBlur={() => setFocusedField((f) => (f === 'search' ? null : f))}
+            accessibilityLabel="Search venues"
           />
         </View>
 
@@ -212,41 +254,42 @@ export default function CreateListScreen() {
         ) : null}
 
         {searching ? (
-          <Text style={styles.muted}>Searching...</Text>
+          <VenueListSkeleton count={4} imageWidth={68} imageHeight={76} />
+        ) : noResults ? (
+          <EmptyState icon={Search} title="No venues found" style={styles.noResults} />
         ) : (
           searchResults.map((v) => {
             const vid = nid(v.venue_id)
             const added = selectedIds.has(vid)
             return (
-              <View key={v.venue_id} style={styles.resultRow}>
-                <View style={styles.resultThumb}>
-                  {v.primary_photo_url ? (
-                    <Image source={{ uri: v.primary_photo_url }} style={styles.resultThumbImg} />
-                  ) : (
-                    <View style={styles.resultThumbPh} />
-                  )}
-                </View>
-                <View style={styles.resultBody}>
-                  <Text style={styles.resultName} numberOfLines={2}>
-                    {v.name || 'Venue'}
-                  </Text>
-                  <Text style={styles.resultMeta}>{neighborhoodLabel(v)}</Text>
-                </View>
-                <Pressable
+              <View key={v.venue_id} style={styles.venueLine}>
+                <VenueRow
+                  style={styles.venueLineRow}
+                  divider={false}
+                  size="compact"
+                  name={v.name || 'Venue'}
+                  photoUrl={v.primary_photo_url}
+                  neighborhood={neighborhoodLabel(v)}
+                />
+                <PressableScale
                   onPress={() => handleAdd(v)}
                   disabled={added}
+                  haptic="selection"
+                  hitSlop={6}
                   style={[styles.addBtn, added && styles.addBtnAdded]}
+                  accessibilityRole="button"
+                  accessibilityLabel={added ? `${v.name || 'Venue'} added` : `Add ${v.name || 'Venue'}`}
+                  accessibilityState={{ disabled: added }}
                 >
+                  {added ? <Check size={12} color={colors.textMuted} strokeWidth={2.5} /> : null}
                   <Text style={[styles.addBtnText, added && styles.addBtnTextAdded]}>
                     {added ? 'Added' : '+ Add'}
                   </Text>
-                </Pressable>
+                </PressableScale>
               </View>
             )
           })
         )}
-
-        {error ? <Text style={styles.error}>{error}</Text> : null}
       </ScrollView>
     </KeyboardAvoidingView>
   )
@@ -258,123 +301,134 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: spacing.base,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderLight,
+    minHeight: 56,
+    // The 22 pt cross sits in a 44 pt target; this lines its edge up with the page margin.
+    paddingLeft: spacing.xl - 11,
+    paddingRight: spacing.xl,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
-  topBtn: { padding: spacing.xs },
-  topBtnText: { fontSize: 28, color: colors.textPrimary, lineHeight: 32 },
+  topBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   saveBtn: {
-    backgroundColor: colors.textPrimary,
+    minWidth: 88,
+    minHeight: 44,
     paddingHorizontal: spacing.lg,
-    paddingVertical: 10,
-    minWidth: 72,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: colors.browseAccent,
   },
-  saveBtnDisabled: { opacity: 0.35 },
+  // Nothing to save yet: the same block, drained of colour.
+  saveBtnDisabled: { backgroundColor: colors.border },
   saveBtnText: {
-    color: '#fff',
+    fontFamily: fontFamilies.interBold,
     fontSize: fontSizes.xs,
-    fontWeight: fontWeights.bold,
     letterSpacing: 1.2,
+    color: colors.textOnDark,
   },
+  saveBtnTextDisabled: { color: colors.textMuted },
+  errorNotice: { marginHorizontal: spacing.xl, marginTop: spacing.md },
   scroll: { flex: 1 },
-  scrollContent: { padding: spacing.lg, paddingBottom: spacing['3xl'] },
+  scrollContent: { paddingHorizontal: spacing.xl, paddingTop: spacing.xl },
   pageTitle: {
-    fontFamily: fontFamilies.fraunces,
-    fontSize: fontSizes['3xl'],
+    fontFamily: fontFamilies.frauncesRegular,
+    fontSize: 30,
+    lineHeight: 36,
+    letterSpacing: -0.4,
     color: colors.textPrimary,
-    marginBottom: spacing.xs,
   },
   pageSubtitle: {
+    marginTop: spacing.xs,
+    marginBottom: spacing['2xl'],
     fontFamily: fontFamilies.frauncesItalic,
-    fontSize: fontSizes.sm,
-    color: colors.textMuted,
-    marginBottom: spacing.xl,
+    fontSize: 15,
+    lineHeight: 20,
+    color: colors.textSecondary,
   },
   label: {
-    fontSize: 10,
-    fontWeight: fontWeights.bold,
-    letterSpacing: 1,
-    color: colors.textMuted,
-    marginBottom: spacing.sm,
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.meta,
+    letterSpacing: 1.2,
+    color: colors.textSecondary,
   },
+  // The name is written straight onto the page, on a rule that darkens while it is being typed.
   nameInput: {
-    fontFamily: fontFamilies.fraunces,
+    minHeight: 52,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.sm + 2,
+    paddingHorizontal: 0,
+    marginBottom: spacing['2xl'],
+    fontFamily: fontFamilies.frauncesRegular,
     fontSize: fontSizes['2xl'],
     color: colors.textPrimary,
     borderBottomWidth: 1,
-    borderBottomColor: '#d4d4d8',
-    paddingBottom: spacing.sm,
-    marginBottom: spacing.xl,
+    borderBottomColor: colors.borderInput,
   },
-  block: { marginBottom: spacing.xl },
-  yourRow: {
+  fieldFocused: { borderBottomColor: colors.textPrimary },
+  block: { marginBottom: spacing['2xl'] },
+  rows: { marginTop: spacing.xs },
+  // A venue line: the shared row, with its one action beside it (a sibling, so that a screen reader
+  // reaches the action as well as the row).
+  venueLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.base,
-    padding: spacing.sm,
-    marginBottom: spacing.sm,
-    backgroundColor: colors.backgroundElevated,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
-  yourThumb: { width: 56, height: 56, borderWidth: 1, borderColor: colors.borderLight, overflow: 'hidden' },
-  yourThumbImg: { width: '100%', height: '100%' },
-  yourThumbPh: { flex: 1, backgroundColor: colors.surface },
-  yourBody: { flex: 1, minWidth: 0 },
-  yourName: { fontFamily: fontFamilies.fraunces, fontSize: fontSizes.base, color: colors.textPrimary },
-  yourMeta: { fontSize: 10, fontWeight: fontWeights.bold, letterSpacing: 0.6, color: colors.textMuted },
-  removeIcon: { fontSize: 16, opacity: 0.55 },
+  venueLineRow: { flex: 1, minWidth: 0 },
+  removeBtn: {
+    width: 44,
+    height: 44,
+    marginLeft: spacing.xs,
+    marginRight: -spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // Same search line as Browse: an icon, the words, a rule underneath.
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-    backgroundColor: colors.backgroundElevated,
-    paddingHorizontal: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  searchIcon: { marginRight: spacing.xs },
-  searchInput: { flex: 1, height: 46, fontSize: fontSizes.sm, color: colors.textPrimary },
-  hint: {
-    textAlign: 'center',
-    fontStyle: 'italic',
-    color: colors.textMuted,
-    fontSize: fontSizes.sm,
-    marginBottom: spacing.md,
-  },
-  muted: { color: colors.textMuted, marginBottom: spacing.sm },
-  resultRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.base,
-    paddingVertical: spacing.md,
+    minHeight: 48,
+    marginBottom: spacing.xs,
     borderBottomWidth: 1,
-    borderBottomColor: colors.borderLight,
+    borderBottomColor: colors.borderInput,
   },
-  resultThumb: { width: 64, height: 64, borderWidth: 1, borderColor: colors.borderLight, overflow: 'hidden' },
-  resultThumbImg: { width: '100%', height: '100%' },
-  resultThumbPh: { flex: 1, backgroundColor: colors.surface },
-  resultBody: { flex: 1, minWidth: 0 },
-  resultName: { fontFamily: fontFamilies.fraunces, fontSize: fontSizes.lg, color: colors.textPrimary },
-  resultMeta: { fontSize: 10, fontWeight: fontWeights.bold, letterSpacing: 0.6, color: colors.textMuted, marginTop: 2 },
+  searchIcon: { marginRight: spacing.md },
+  searchInput: {
+    flex: 1,
+    minHeight: 44,
+    paddingVertical: 0,
+    fontFamily: fontFamilies.inter,
+    fontSize: fontSizes.base,
+    color: colors.textPrimary,
+  },
+  hint: {
+    marginTop: spacing.xl,
+    textAlign: 'center',
+    fontFamily: fontFamilies.frauncesItalic,
+    fontSize: 15,
+    lineHeight: 20,
+    color: colors.textSecondary,
+  },
+  noResults: { flex: 0, paddingVertical: spacing['2xl'] },
   addBtn: {
-    backgroundColor: colors.textPrimary,
-    paddingHorizontal: spacing.base,
-    paddingVertical: spacing.sm,
-    minWidth: 84,
+    flexDirection: 'row',
+    gap: 5,
+    minWidth: 76,
+    height: 36,
+    marginLeft: spacing.md,
+    paddingHorizontal: spacing.md,
     alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.browseAccent,
   },
-  addBtnAdded: { backgroundColor: '#f4f4f5' },
+  addBtnAdded: { borderColor: colors.border },
   addBtnText: {
-    fontSize: fontSizes.xs,
-    fontWeight: fontWeights.bold,
-    letterSpacing: 0.6,
-    color: '#fff',
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.meta,
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
+    color: colors.browseAccent,
   },
-  addBtnTextAdded: { color: '#9f9fa9' },
-  error: { color: colors.error, marginTop: spacing.md, fontSize: fontSizes.sm },
+  addBtnTextAdded: { color: colors.textMuted },
 })

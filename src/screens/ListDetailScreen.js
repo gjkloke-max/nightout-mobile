@@ -1,18 +1,8 @@
-import { useState, useEffect, useLayoutEffect, useCallback } from 'react'
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  Pressable,
-  ActivityIndicator,
-  Image,
-  Alert,
-  Modal,
-} from 'react-native'
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
+import { View, Text, StyleSheet, Pressable, ActivityIndicator, Alert, Modal, Animated } from 'react-native'
 import { useRoute, useNavigation } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ChevronLeft, MoreVertical, MapPin, Share2, Heart } from 'lucide-react-native'
+import { ChevronLeft, MoreVertical, Share2, Heart } from 'lucide-react-native'
 import { useAuth } from '../contexts/AuthContext'
 import { getListWithItems, removeVenueFromList, deleteList } from '../utils/venueLists'
 import {
@@ -25,9 +15,16 @@ import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 import AddVenuesToListModal from '../components/AddVenuesToListModal'
 import SavePlacesToListModal from '../components/SavePlacesToListModal'
 import { shareList } from '../utils/listShare'
-import { colors, fontSizes, fontFamilies, spacing, borderRadius } from '../theme'
+import { colors, fontSizes, fontFamilies, spacing } from '../theme'
+import { pressScale } from '../theme/motion'
+import PressableScale from '../components/ui/PressableScale'
+import FadeImage from '../components/ui/FadeImage'
+import FadeInView from '../components/ui/FadeInView'
+import VenueRow from '../components/ui/VenueRow'
+import { SkeletonBlock, VenueListSkeleton } from '../components/ui/Skeleton'
+import { EmptyState } from '../components/ui/StateViews'
 
-/** Content height reserved below safe area so the hero sits under the icon row (not under the frosted bar) */
+/** Height of the row that holds the back and menu buttons, below the status bar. */
 const LIST_HEADER_ROW_HEIGHT = 52
 
 function displayNameFromProfile(p) {
@@ -65,6 +62,8 @@ export default function ListDetailScreen() {
   const [liked, setLiked] = useState(false)
   const [likeEngageLoading, setLikeEngageLoading] = useState(true)
   const [likeToggling, setLikeToggling] = useState(false)
+  // How far the list has scrolled: the header draws its rule only once something is under it.
+  const scrollY = useRef(new Animated.Value(0)).current
 
   useLayoutEffect(() => {
     navigation.setOptions({ headerShown: false })
@@ -169,30 +168,77 @@ export default function ListDetailScreen() {
     ])
   }
 
+  // A solid bar, in the layout rather than floating over it: nothing scrolls behind the status bar
+  // or the buttons. `showMenu` is off until there is a list to act on.
+  const renderTopBar = (showMenu) => (
+    <View style={[styles.topBar, { paddingTop: insets.top }]}>
+      <View style={styles.topBarRow}>
+        <PressableScale
+          style={styles.iconBtn}
+          scaleTo={pressScale.icon}
+          dimTo={0.6}
+          onPress={() => navigation.goBack()}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+        >
+          <ChevronLeft size={24} color={colors.textPrimary} strokeWidth={1.75} />
+        </PressableScale>
+        {showMenu ? (
+          <PressableScale
+            style={styles.iconBtn}
+            scaleTo={pressScale.icon}
+            dimTo={0.6}
+            haptic="tap"
+            onPress={() => setMenuOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel="More options"
+          >
+            <MoreVertical size={22} color={colors.textPrimary} strokeWidth={1.75} />
+          </PressableScale>
+        ) : null}
+      </View>
+      <Animated.View
+        style={[
+          styles.topBarRule,
+          { opacity: scrollY.interpolate({ inputRange: [0, 12], outputRange: [0, 1], extrapolate: 'clamp' }) },
+        ]}
+      />
+    </View>
+  )
+
   if (!listId) {
     return (
-      <View style={styles.center}>
-        <Text style={styles.error}>No list specified</Text>
+      <View style={styles.screen}>
+        {renderTopBar(false)}
+        <EmptyState title="No list specified" />
       </View>
     )
   }
 
   if (loading && !list) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={colors.browseAccent} />
+      <View style={styles.screen}>
+        {renderTopBar(false)}
+        <View style={styles.loadingBody}>
+          <SkeletonBlock style={styles.heroSkeleton} />
+          <SkeletonBlock style={styles.titleSkeleton} />
+          <SkeletonBlock style={styles.metaSkeleton} />
+          <VenueListSkeleton count={4} imageWidth={84} imageHeight={96} />
+        </View>
       </View>
     )
   }
 
   if (!list) {
     return (
-      <View style={styles.center}>
+      <View style={styles.screen}>
+        {renderTopBar(false)}
         {/* A shared link can lead here: the list was deleted, or its owner keeps it private. */}
-        <Text style={styles.error}>This list is private or no longer exists.</Text>
-        <Pressable style={styles.backBtn} onPress={() => navigation.goBack()}>
-          <Text style={styles.backBtnText}>Go back</Text>
-        </Pressable>
+        <EmptyState
+          title="This list is private or no longer exists."
+          actionLabel="Go back"
+          onAction={() => navigation.goBack()}
+        />
       </View>
     )
   }
@@ -211,171 +257,172 @@ export default function ListDetailScreen() {
 
   return (
     <View style={styles.screen}>
-      <ScrollView
+      {renderTopBar(true)}
+      <Animated.ScrollView
         style={styles.scroll}
-        contentContainerStyle={[
-          styles.scrollContent,
-          {
-            paddingTop: insets.top + LIST_HEADER_ROW_HEIGHT,
-            paddingBottom: insets.bottom + 88,
-          },
-        ]}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + spacing['3xl'] }]}
         showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
       >
-        <View style={styles.heroWrap}>
-          <View style={styles.heroInner}>
-            {heroPhotos.length === 0 && <View style={styles.heroEmpty} />}
-            {heroPhotos.length === 1 && (
-              <Image source={{ uri: heroPhotos[0] }} style={styles.heroOne} resizeMode="cover" />
-            )}
-            {heroPhotos.length >= 2 && (
-              <View style={styles.heroSplit}>
-                <Image source={{ uri: heroPhotos[0] }} style={styles.heroMain} resizeMode="cover" />
-                <View style={styles.heroStack}>
-                  <Image source={{ uri: heroPhotos[1] }} style={styles.heroSmall} resizeMode="cover" />
-                  {heroPhotos[2] ? <Image source={{ uri: heroPhotos[2] }} style={styles.heroSmall} resizeMode="cover" /> : null}
-                </View>
+        <FadeInView>
+          {heroPhotos.length >= 2 ? (
+            <View style={styles.heroSplit}>
+              <FadeImage uri={heroPhotos[0]} style={styles.heroMain} iconSize={28} />
+              <View style={styles.heroStack}>
+                <FadeImage uri={heroPhotos[1]} style={styles.heroSmall} />
+                {heroPhotos[2] ? <FadeImage uri={heroPhotos[2]} style={styles.heroSmall} /> : null}
               </View>
-            )}
-          </View>
-        </View>
+            </View>
+          ) : (
+            <FadeImage uri={heroPhotos[0]} style={styles.heroOne} iconSize={28} />
+          )}
 
-        <View style={styles.body}>
-          <Text style={styles.title}>{list.list_name}</Text>
+          <Text style={styles.title} accessibilityRole="header">
+            {list.list_name}
+          </Text>
           <Text style={styles.meta}>{metaLine}</Text>
           {creatorName ? <Text style={styles.creator}>Created by {creatorName}</Text> : null}
 
           <View style={styles.actions}>
             {isOwner ? (
-              <Pressable style={styles.primaryBtn} onPress={() => setShowAddVenues(true)}>
+              <PressableScale
+                style={styles.primaryBtn}
+                dimTo={1}
+                haptic="tap"
+                onPress={() => setShowAddVenues(true)}
+                accessibilityRole="button"
+              >
                 <Text style={styles.primaryBtnText}>+ Add Place</Text>
-              </Pressable>
+              </PressableScale>
             ) : (
-              <Pressable style={styles.primaryBtn} onPress={() => setShowSavePlaces(true)}>
+              <PressableScale
+                style={styles.primaryBtn}
+                dimTo={1}
+                haptic="tap"
+                onPress={() => setShowSavePlaces(true)}
+                accessibilityRole="button"
+              >
                 <Text style={styles.primaryBtnText}>Save to My Lists</Text>
-              </Pressable>
+              </PressableScale>
             )}
             {!isOwner && (
-              <Pressable
-                style={[styles.likeCircle, liked && styles.likeCircleActive]}
+              <PressableScale
+                style={[styles.outlineBtn, liked && styles.outlineBtnActive]}
+                scaleTo={pressScale.icon}
+                haptic="selection"
                 onPress={handleToggleLike}
                 disabled={likeEngageLoading || likeToggling}
+                accessibilityRole="button"
                 accessibilityLabel={liked ? 'Unlike list' : 'Like list'}
+                accessibilityState={{ selected: liked }}
               >
                 <Heart
-                  size={22}
-                  color={liked ? colors.browseAccent : colors.textMuted}
+                  size={20}
+                  color={liked ? colors.browseAccent : colors.textSecondary}
                   fill={liked ? colors.browseAccent : 'transparent'}
-                  strokeWidth={2}
+                  strokeWidth={1.75}
                 />
                 {!likeEngageLoading && likeCount > 0 ? (
-                  <Text style={styles.likeCountText}>{likeCount}</Text>
+                  <Text style={[styles.likeCountText, liked && styles.likeCountTextActive]}>{likeCount}</Text>
                 ) : null}
-              </Pressable>
+              </PressableScale>
             )}
-            <Pressable style={styles.shareCircle} onPress={handleShare} accessibilityLabel="Share list">
-              <Share2 size={22} color={colors.textPrimary} strokeWidth={1.75} />
-            </Pressable>
+            <PressableScale
+              style={styles.outlineBtn}
+              scaleTo={pressScale.icon}
+              haptic="tap"
+              onPress={handleShare}
+              accessibilityRole="button"
+              accessibilityLabel="Share list"
+            >
+              <Share2 size={20} color={colors.textPrimary} strokeWidth={1.75} />
+            </PressableScale>
           </View>
 
-          <Text style={styles.sectionTitle}>Places in this list</Text>
+          <View style={styles.sectionHead}>
+            <Text style={styles.sectionTitle}>Places in this list</Text>
+          </View>
 
           {!items.length ? (
-            <View style={styles.empty}>
-              <Text style={styles.emptyText}>No places yet.</Text>
-              {isOwner ? (
-                <Pressable style={styles.primaryBtn} onPress={() => setShowAddVenues(true)}>
-                  <Text style={styles.primaryBtnText}>+ Add Place</Text>
-                </Pressable>
-              ) : null}
-            </View>
+            <EmptyState
+              title="No places yet."
+              style={styles.emptyPlaces}
+              actionLabel={isOwner ? '+ Add Place' : undefined}
+              onAction={isOwner ? () => setShowAddVenues(true) : undefined}
+            />
           ) : (
             items.map((item, index) => {
               const v = item.venue
               if (!v) return null
               const tags = deriveBrowseTagPair(v)
               const rating = v.rating10 != null && v.rating10 !== '' ? Number(v.rating10).toFixed(1) : null
-              const neighborhood = venueNeighborhoodLabel(v).toUpperCase() || (v.city || '').trim()
-              const badgeAlt = index % 2 === 1
+              const neighborhood = venueNeighborhoodLabel(v) || (v.city || '').trim()
+              const removing = removingId === item.list_item_id
               return (
-                <View key={item.list_item_id} style={styles.card}>
-                  <Text style={styles.rank}>{index + 1}</Text>
-                  <Pressable onPress={() => handleVenuePress(v)}>
-                    {v.primary_photo_url ? (
-                      <Image source={{ uri: v.primary_photo_url }} style={styles.thumb} resizeMode="cover" />
-                    ) : (
-                      <View style={[styles.thumb, styles.thumbPh]} />
-                    )}
-                  </Pressable>
-                  <View style={styles.cardMain}>
-                    <Pressable onPress={() => handleVenuePress(v)}>
-                      <Text style={styles.cardName} numberOfLines={2}>
-                        {v.name || 'Venue'}
-                      </Text>
-                    </Pressable>
-                    <View style={styles.cardRow}>
-                      {neighborhood ? (
-                        <View style={styles.locRow}>
-                          <MapPin size={12} color={colors.textSecondary} strokeWidth={1.5} />
-                          <Text style={styles.locText} numberOfLines={1}>
-                            {neighborhood}
-                          </Text>
-                        </View>
-                      ) : null}
-                      {neighborhood && rating ? <Text style={styles.dot}>•</Text> : null}
-                      {rating ? (
-                        <View style={[styles.badge, badgeAlt && styles.badgeAlt]}>
-                          <Text style={styles.badgeText}>{rating}</Text>
-                        </View>
-                      ) : null}
-                    </View>
-                    <View style={styles.tags}>
-                      <Text style={styles.tag}>{String(tags.primary || '').toUpperCase()}</Text>
-                      {tags.secondary && tags.secondary !== tags.primary ? (
-                        <Text style={styles.tag}>{String(tags.secondary || '').toUpperCase()}</Text>
-                      ) : null}
-                    </View>
-                    {isOwner ? (
-                      <View style={styles.ownerRow}>
-                        <Pressable
-                          onPress={() => handleRemove(item.list_item_id)}
-                          disabled={removingId === item.list_item_id}
-                        >
-                          {removingId === item.list_item_id ? (
-                            <ActivityIndicator size="small" color={colors.error} />
-                          ) : (
-                            <Text style={styles.remove}>Remove</Text>
-                          )}
-                        </Pressable>
-                      </View>
-                    ) : null}
-                  </View>
-                </View>
+                <VenueRow
+                  key={item.list_item_id}
+                  size="standard"
+                  rank={index + 1}
+                  name={v.name || 'Venue'}
+                  photoUrl={v.primary_photo_url}
+                  rating={rating}
+                  neighborhood={neighborhood}
+                  tags={[tags.primary, tags.secondary]}
+                  onPress={() => handleVenuePress(v)}
+                  footer={
+                    isOwner ? (
+                      <PressableScale
+                        style={styles.removeBtn}
+                        onPress={() => handleRemove(item.list_item_id)}
+                        disabled={removing}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove ${v.name || 'Venue'}`}
+                        accessibilityState={{ busy: removing }}
+                      >
+                        {removing ? (
+                          <ActivityIndicator size="small" color={colors.error} />
+                        ) : (
+                          <Text style={styles.remove}>Remove</Text>
+                        )}
+                      </PressableScale>
+                    ) : null
+                  }
+                />
               )
             })
           )}
-        </View>
-      </ScrollView>
+        </FadeInView>
+      </Animated.ScrollView>
 
-      {/* Frosted overlay header */}
-      <View style={[styles.topBar, { paddingTop: insets.top }]}>
-        <Pressable style={styles.iconBtn} onPress={() => navigation.goBack()} accessibilityLabel="Back">
-          <ChevronLeft size={24} color={colors.textPrimary} strokeWidth={2} />
-        </Pressable>
-        <Pressable style={styles.iconBtn} onPress={() => setMenuOpen(true)} accessibilityLabel="More options">
-          <MoreVertical size={22} color={colors.textPrimary} strokeWidth={2} />
-        </Pressable>
-      </View>
-
-      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+      <Modal
+        visible={menuOpen}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setMenuOpen(false)}
+      >
         <View style={styles.menuModalRoot}>
-          <Pressable style={styles.menuBackdrop} onPress={() => setMenuOpen(false)} />
-          <View style={[styles.menuSheet, { top: insets.top + 52 }]}>
-            <Pressable style={styles.menuItem} onPress={() => handleShare()}>
+          <Pressable
+            style={styles.menuBackdrop}
+            onPress={() => setMenuOpen(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Close menu"
+          />
+          <View style={[styles.menuSheet, { top: insets.top + LIST_HEADER_ROW_HEIGHT - spacing.xs }]}>
+            <Pressable
+              style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed]}
+              onPress={() => handleShare()}
+              accessibilityRole="button"
+            >
               <Text style={styles.menuItemText}>Share list</Text>
             </Pressable>
             {isOwner ? (
-              <Pressable style={styles.menuItem} onPress={handleDeleteList}>
+              <Pressable
+                style={({ pressed }) => [styles.menuItem, styles.menuItemDivided, pressed && styles.menuItemPressed]}
+                onPress={handleDeleteList}
+                accessibilityRole="button"
+              >
                 <Text style={[styles.menuItemText, styles.menuDanger]}>Delete list</Text>
               </Pressable>
             ) : null}
@@ -408,228 +455,142 @@ export default function ListDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
+  screen: { flex: 1, backgroundColor: colors.backgroundCanvas },
   scroll: { flex: 1 },
-  scrollContent: { paddingTop: 0 },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background },
-  error: { fontSize: fontSizes.base, color: colors.textMuted, marginBottom: spacing.lg },
-  backBtn: { padding: spacing.base },
-  backBtnText: { color: colors.link },
-  heroWrap: { paddingHorizontal: spacing.lg, paddingTop: 0 },
-  heroInner: { marginTop: 0 },
-  heroEmpty: {
-    height: 200,
-    backgroundColor: colors.backgroundMuted,
-    borderRadius: borderRadius.lg,
-  },
-  heroOne: {
-    width: '100%',
-    height: 240,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.backgroundMuted,
-  },
-  heroSplit: {
+  scrollContent: { paddingHorizontal: spacing.xl, paddingTop: spacing.xs },
+  topBar: { backgroundColor: colors.backgroundCanvas },
+  topBarRow: {
+    height: LIST_HEADER_ROW_HEIGHT,
     flexDirection: 'row',
-    gap: spacing.sm,
-    height: 288,
-    borderRadius: borderRadius.lg,
-    overflow: 'hidden',
-    padding: 9,
-    backgroundColor: colors.backgroundElevated,
-    borderWidth: 1,
-    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    // The 24 pt chevron sits in a 44 pt target; this lines its edge up with the page margin.
+    paddingHorizontal: spacing.xl - 10,
   },
-  heroMain: { flex: 1, borderRadius: borderRadius.md, backgroundColor: colors.backgroundMuted },
-  heroStack: { width: 112, gap: spacing.sm },
-  heroSmall: { flex: 1, borderRadius: borderRadius.md, backgroundColor: colors.backgroundMuted },
-  body: { paddingHorizontal: spacing.lg, marginTop: spacing.sm },
+  topBarRule: { height: StyleSheet.hairlineWidth, backgroundColor: colors.borderInput },
+  iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  loadingBody: { flex: 1, paddingHorizontal: spacing.xl, paddingTop: spacing.xs },
+  heroSkeleton: { width: '100%', aspectRatio: 3 / 2 },
+  titleSkeleton: { height: 28, width: '70%', marginTop: spacing.lg },
+  metaSkeleton: { height: 10, width: 84, marginTop: spacing.md, marginBottom: spacing.xl },
+  heroOne: { width: '100%', aspectRatio: 3 / 2 },
+  // Three photographs as one block: a large one and two stacked, with a thin gap between them.
+  heroSplit: { flexDirection: 'row', width: '100%', aspectRatio: 3 / 2, gap: 2 },
+  heroMain: { flex: 2 },
+  heroStack: { flex: 1, gap: 2 },
+  heroSmall: { flex: 1 },
   title: {
+    marginTop: spacing.lg,
+    fontFamily: fontFamilies.frauncesRegular,
     fontSize: 30,
     lineHeight: 36,
-    fontFamily: fontFamilies.interBold,
+    letterSpacing: -0.4,
     color: colors.textPrimary,
-    letterSpacing: -0.3,
   },
   meta: {
     marginTop: spacing.sm,
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.inter,
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.meta,
+    lineHeight: 16,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
     color: colors.textSecondary,
   },
   creator: {
     marginTop: 6,
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.inter,
+    fontFamily: fontFamilies.frauncesItalic,
+    fontSize: 15,
+    lineHeight: 20,
     color: colors.textSecondary,
   },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.lg },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.lg },
   primaryBtn: {
     flex: 1,
-    backgroundColor: colors.backgroundDark,
-    borderRadius: 999,
-    minHeight: 56,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.base,
+    backgroundColor: colors.browseAccent,
   },
   primaryBtnText: {
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.xs,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
     color: colors.textOnDark,
-    fontSize: fontSizes.base,
-    fontFamily: fontFamilies.interSemiBold,
   },
-  shareCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.backgroundElevated,
+  // Like and share: square outline buttons, the same height as the main action beside them.
+  outlineBtn: {
+    minWidth: 48,
+    height: 48,
+    paddingHorizontal: spacing.md,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  likeCircle: {
-    minWidth: 56,
-    minHeight: 56,
-    paddingHorizontal: 4,
-    borderRadius: 999,
+    gap: 6,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.backgroundElevated,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
+    borderColor: colors.borderInput,
   },
-  likeCircleActive: {
-    borderColor: 'rgba(157, 23, 77, 0.25)',
-  },
+  outlineBtnActive: { borderColor: colors.browseAccent },
   likeCountText: {
-    fontSize: 11,
-    fontFamily: fontFamilies.interBold,
+    fontFamily: fontFamilies.interSemiBold,
+    fontSize: fontSizes.xs,
     color: colors.textSecondary,
   },
-  sectionTitle: {
+  likeCountTextActive: { color: colors.browseAccent },
+  sectionHead: {
     marginTop: spacing.xl,
-    marginBottom: spacing.base,
-    fontSize: fontSizes.lg,
-    fontFamily: fontFamilies.interSemiBold,
-    color: colors.textPrimary,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
-  empty: { alignItems: 'center', paddingVertical: spacing['2xl'] },
-  emptyText: { color: colors.textSecondary, marginBottom: spacing.base },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.base,
-    marginBottom: spacing.md,
-    padding: spacing.md,
-    backgroundColor: colors.backgroundElevated,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: colors.surface,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  rank: {
-    width: 28,
-    textAlign: 'center',
-    fontSize: fontSizes.lg,
+  emptyPlaces: { flex: 0, paddingVertical: spacing['2xl'] },
+  sectionTitle: {
     fontFamily: fontFamilies.interBold,
-    color: colors.textTag,
-    paddingTop: 10,
-  },
-  thumb: {
-    width: 80,
-    height: 80,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.backgroundMuted,
-  },
-  thumbPh: { backgroundColor: colors.backgroundMuted },
-  cardMain: { flex: 1, minWidth: 0 },
-  cardName: {
-    fontSize: fontSizes.lg,
-    fontFamily: fontFamilies.interSemiBold,
-    color: colors.textPrimary,
-  },
-  cardRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm, marginTop: 4 },
-  locRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  locText: { fontSize: fontSizes.xs, fontFamily: fontFamilies.inter, color: colors.textSecondary, maxWidth: 160 },
-  dot: { color: colors.textSecondary, fontSize: fontSizes.xs },
-  badge: {
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 6,
-    backgroundColor: '#a01b4d',
-    borderWidth: 1,
-    borderColor: colors.browseAccentBorder,
-  },
-  badgeAlt: {
-    backgroundColor: colors.browseAccentAlt,
-    borderColor: '#9f1239',
-  },
-  badgeText: {
     fontSize: fontSizes.meta,
-    fontFamily: fontFamilies.frauncesSemiBold,
-    color: colors.textOnDark,
-  },
-  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
-  tag: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-    backgroundColor: colors.surfaceLight,
-    fontSize: fontSizes.micro,
-    fontFamily: fontFamilies.interMedium,
-    letterSpacing: 0.5,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
     color: colors.textSecondary,
   },
-  ownerRow: { marginTop: spacing.sm },
-  remove: { fontSize: fontSizes.xs, color: colors.error, textDecorationLine: 'underline' },
-  topBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.sm,
-    paddingBottom: spacing.sm,
-    backgroundColor: 'rgba(250, 250, 250, 0.92)',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(228, 228, 231, 0.5)',
-    zIndex: 20,
-  },
-  iconBtn: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
+  // The whole 44 pt block is the target; the word sits at its left edge under the tags.
+  removeBtn: {
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    minWidth: 64,
     justifyContent: 'center',
-    borderRadius: 20,
+    alignItems: 'flex-start',
+    marginTop: -spacing.xs,
+    marginBottom: -spacing.md,
+  },
+  remove: {
+    fontFamily: fontFamilies.interBold,
+    fontSize: fontSizes.meta,
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
+    color: colors.error,
   },
   menuModalRoot: { flex: 1 },
   menuBackdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0,0,0,0.2)',
+    backgroundColor: 'rgba(24,24,27,0.2)',
   },
+  // The menu floats over the page, so it keeps a shadow; square like everything else.
   menuSheet: {
     position: 'absolute',
-    right: spacing.md,
+    right: spacing.base,
+    minWidth: 184,
     backgroundColor: colors.backgroundElevated,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    minWidth: 168,
-    zIndex: 40,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderInput,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.12,
+    shadowRadius: 14,
     elevation: 8,
   },
-  menuItem: { paddingVertical: 14, paddingHorizontal: spacing.lg },
-  menuItemText: { fontSize: fontSizes.base, fontFamily: fontFamilies.inter, color: colors.textPrimary },
+  menuItem: { minHeight: 48, justifyContent: 'center', paddingHorizontal: spacing.lg },
+  menuItemDivided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  menuItemPressed: { backgroundColor: 'rgba(24,24,27,0.04)' },
+  menuItemText: { fontFamily: fontFamilies.inter, fontSize: fontSizes.base, color: colors.textPrimary },
   menuDanger: { color: colors.error },
 })

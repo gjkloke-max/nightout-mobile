@@ -6,6 +6,8 @@ import { authColors } from './authTheme'
  */
 export const onboardingStackScreenOptions = {
   headerShown: true,
+  // The screens draw their own large title in the page; the bar itself stays empty.
+  title: '',
   headerStyle: { backgroundColor: authColors.canvas },
   headerTintColor: authColors.textPrimary,
   headerShadowVisible: false,

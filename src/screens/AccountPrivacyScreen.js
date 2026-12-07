@@ -7,12 +7,16 @@ import {
   Switch,
   ActivityIndicator,
   Alert,
+  Platform,
 } from 'react-native'
 import { useNavigation } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { colors, fontSizes, fontFamilies, spacing } from '../theme'
+import FadeInView from '../components/ui/FadeInView'
+import { LoadingState } from '../components/ui/StateViews'
+import { haptics } from '../utils/haptics'
 
 /** Account privacy — matches Settings row; Figma 123:2399 flow */
 export default function AccountPrivacyScreen() {
@@ -78,7 +82,7 @@ export default function AccountPrivacyScreen() {
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color={colors.profileAccent} />
+        <LoadingState />
       </View>
     )
   }
@@ -86,56 +90,78 @@ export default function AccountPrivacyScreen() {
   return (
     <ScrollView
       style={styles.scroll}
-      contentContainerStyle={[styles.content, { paddingBottom: Math.max(spacing.xl, insets.bottom + spacing.lg) }]}
+      contentContainerStyle={{ paddingBottom: Math.max(spacing.xl, insets.bottom + spacing.lg) }}
     >
-      <View style={styles.card}>
+      <FadeInView>
         <View style={styles.row}>
           <Text style={styles.label}>Private account</Text>
-          {saving ? (
-            <ActivityIndicator color={colors.profileAccent} />
-          ) : (
-            <Switch
-              value={isPrivate}
-              onValueChange={(v) => persist(v)}
-              trackColor={{ false: colors.border, true: 'rgba(157, 23, 77, 0.45)' }}
-              thumbColor={isPrivate ? colors.profileAccent : colors.backgroundElevated}
-              ios_backgroundColor={colors.border}
-            />
-          )}
+          {/* The switch and the spinner that stands in for it while saving share one box, so the
+              row does not shift when one replaces the other. */}
+          <View style={styles.control}>
+            {saving ? (
+              <ActivityIndicator size="small" color={colors.browseAccent} />
+            ) : (
+              <Switch
+                value={isPrivate}
+                onValueChange={(v) => {
+                  haptics.selection()
+                  persist(v)
+                }}
+                trackColor={SWITCH_TRACK}
+                thumbColor={Platform.OS === 'android' ? (isPrivate ? colors.browseAccent : colors.backgroundElevated) : undefined}
+                ios_backgroundColor={colors.border}
+                accessibilityLabel="Private account"
+              />
+            )}
+          </View>
         </View>
         <Text style={styles.hint}>
           Private accounts require approval for new followers. Your profile and activity are only visible to approved
           followers.
         </Text>
-      </View>
+      </FadeInView>
     </ScrollView>
   )
 }
 
+// iOS draws a white thumb on a filled track; Android (Material) a coloured thumb on a paler track.
+const SWITCH_TRACK = {
+  false: colors.border,
+  true: Platform.OS === 'android' ? 'rgba(157, 23, 77, 0.45)' : colors.browseAccent,
+}
+
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: colors.backgroundCanvas },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.backgroundCanvas },
-  content: { padding: spacing.lg, paddingTop: spacing.lg },
-  card: {
-    backgroundColor: colors.backgroundElevated,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.lg,
-  },
+  center: { flex: 1, backgroundColor: colors.backgroundCanvas },
+  // The same white band as a Settings row, directly under the header.
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.md,
+    minHeight: 56,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
+    backgroundColor: colors.backgroundElevated,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  control: {
+    minWidth: 52,
+    minHeight: 32,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
   },
   label: {
     flex: 1,
-    fontSize: fontSizes.base,
+    fontSize: fontSizes.sm,
+    lineHeight: 20,
     fontFamily: fontFamilies.interMedium,
     color: colors.textPrimary,
   },
   hint: {
     marginTop: spacing.md,
+    paddingHorizontal: spacing.xl,
     fontSize: fontSizes.sm,
     fontFamily: fontFamilies.inter,
     color: colors.textSecondary,

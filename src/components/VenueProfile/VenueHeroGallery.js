@@ -1,9 +1,12 @@
 import { useRef, useState } from 'react'
-import { View, ScrollView, Image, Pressable, StyleSheet, Dimensions, Text } from 'react-native'
+import { View, ScrollView, Pressable, StyleSheet, Dimensions, Text } from 'react-native'
 import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg'
 import { Image as ImageIcon, Share as ShareIcon } from 'lucide-react-native'
 import { colors, spacing, iconSizes, fontFamilies } from '../../theme'
 import { shareVenue } from '../../utils/venueShare'
+import { pressScale } from '../../theme/motion'
+import PressableScale from '../ui/PressableScale'
+import FadeImage from '../ui/FadeImage'
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window')
 const GALLERY_HEIGHT = 280
@@ -15,6 +18,8 @@ export default function VenueHeroGallery({
   venueName,
   venueId,
   controlsTop,
+  // The venue page keeps its own share button fixed at the top of the screen and turns this one off.
+  showShareButton = true,
 }) {
   const scrollRef = useRef(null)
   const [currentIndex, setCurrentIndex] = useState(0)
@@ -25,7 +30,7 @@ export default function VenueHeroGallery({
   }
 
   const shareTop = controlsTop != null ? controlsTop : spacing.sm
-  const showShare = !!venueId
+  const showShare = showShareButton && !!venueId
 
   if (!photos?.length) {
     return (
@@ -34,14 +39,18 @@ export default function VenueHeroGallery({
           <ImageIcon size={48} color={colors.textMuted} strokeWidth={1.5} />
         </View>
         {showShare ? (
-          <Pressable
+          <PressableScale
             style={[styles.shareBtn, { top: shareTop }]}
+            scaleTo={pressScale.icon}
+            dimTo={0.8}
+            haptic="tap"
             onPress={handleShare}
             hitSlop={12}
+            accessibilityRole="button"
             accessibilityLabel="Share venue"
           >
-            <ShareIcon size={iconSizes.button} color={colors.textPrimary} strokeWidth={2} />
-          </Pressable>
+            <ShareIcon size={iconSizes.button} color={colors.textPrimary} strokeWidth={1.75} />
+          </PressableScale>
         ) : null}
       </View>
     )
@@ -62,8 +71,14 @@ export default function VenueHeroGallery({
         }}
       >
         {photos.map((url, i) => (
-          <Pressable key={i} style={[styles.slide, { width: SCREEN_WIDTH }]} onPress={() => onPhotoClick?.(i)}>
-            <Image source={{ uri: url }} style={styles.image} resizeMode="cover" />
+          <Pressable
+            key={i}
+            style={[styles.slide, { width: SCREEN_WIDTH }]}
+            onPress={() => onPhotoClick?.(i)}
+            accessibilityRole="imagebutton"
+            accessibilityLabel={`Photo ${i + 1} of ${photos.length}. Opens full screen.`}
+          >
+            <FadeImage uri={url} style={styles.image} iconSize={36} />
           </Pressable>
         ))}
       </ScrollView>
@@ -80,18 +95,22 @@ export default function VenueHeroGallery({
       </View>
       <View style={styles.counter}>
         <Text style={styles.counterText}>
-          {photos.length} photos
+          {photos.length > 1 ? `${currentIndex + 1} / ${photos.length} photos` : '1 photo'}
         </Text>
       </View>
       {showShare ? (
-        <Pressable
+        <PressableScale
           style={[styles.shareBtn, { top: shareTop }]}
+          scaleTo={pressScale.icon}
+          dimTo={0.8}
+          haptic="tap"
           onPress={handleShare}
           hitSlop={12}
+          accessibilityRole="button"
           accessibilityLabel="Share venue"
         >
-          <ShareIcon size={iconSizes.button} color={colors.textPrimary} strokeWidth={2} />
-        </Pressable>
+          <ShareIcon size={iconSizes.button} color={colors.textPrimary} strokeWidth={1.75} />
+        </PressableScale>
       ) : null}
     </View>
   )

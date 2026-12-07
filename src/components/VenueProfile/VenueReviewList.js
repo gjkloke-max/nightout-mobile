@@ -1,5 +1,8 @@
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native'
-import { colors, fontSizes, fontFamilies, spacing, borderRadius } from '../../theme'
+import { colors, fontSizes, fontFamilies, spacing } from '../../theme'
+import PressableScale from '../ui/PressableScale'
+import RatingBadge from '../ui/RatingBadge'
+import { SkeletonBlock } from '../ui/Skeleton'
 
 function formatReviewDate(d) {
   if (!d) return ''
@@ -58,7 +61,15 @@ export default function VenueReviewList({
     return (
       <View style={styles.container}>
         <ReviewHeader totalReviewCount={totalReviewCount} />
-        <Text style={styles.loading}>Loading reviews...</Text>
+        <View accessibilityRole="progressbar" accessibilityLabel="Loading reviews">
+          {[0, 1].map((i) => (
+            <View key={i} style={styles.skeletonItem}>
+              <SkeletonBlock style={styles.skeletonName} />
+              <SkeletonBlock style={styles.skeletonLine} />
+              <SkeletonBlock style={[styles.skeletonLine, styles.skeletonLineShort]} />
+            </View>
+          ))}
+        </View>
       </View>
     )
   }
@@ -69,9 +80,9 @@ export default function VenueReviewList({
         <ReviewHeader totalReviewCount={typeof totalReviewCount === 'number' ? totalReviewCount : 0} />
         <Text style={styles.empty}>No reviews yet.</Text>
         {onReviewClick ? (
-          <Pressable style={styles.btnPrimary} onPress={onReviewClick}>
+          <PressableScale style={styles.btnPrimary} dimTo={1} haptic="tap" onPress={onReviewClick} accessibilityRole="button">
             <Text style={styles.btnPrimaryText}>Be the first to review</Text>
-          </Pressable>
+          </PressableScale>
         ) : null}
       </View>
     )
@@ -91,7 +102,8 @@ export default function VenueReviewList({
           >
             <View style={styles.top}>
               <Pressable
-                style={styles.metaPressable}
+                style={({ pressed }) => [styles.metaPressable, pressed && styles.pressedDim]}
+                accessibilityRole={onReviewerPress && r.user_id && r.user_id !== currentUserId ? 'button' : undefined}
                 onPress={() =>
                   onReviewerPress && r.user_id && r.user_id !== currentUserId && onReviewerPress(r.user_id)
                 }
@@ -102,18 +114,14 @@ export default function VenueReviewList({
                   <Text style={styles.date}>{formatReviewDisplayDate(r)}</Text>
                 </View>
               </Pressable>
-              {r.rating10 != null && (
-                <View style={styles.ratingBadge}>
-                  <Text style={styles.ratingBadgeText}>{Number(r.rating10).toFixed(1)}</Text>
-                </View>
-              )}
+              {r.rating10 != null && <RatingBadge value={Number(r.rating10).toFixed(1)} size="sm" />}
             </View>
             {r.review_text ? <Text style={styles.text}>{r.review_text}</Text> : null}
           </View>
         ))}
       </View>
       {hasMoreReviews && onLoadMoreReviews ? (
-        <Pressable
+        <PressableScale
           style={[styles.loadMoreBtn, loadingMoreReviews && styles.loadMoreBtnDisabled]}
           onPress={onLoadMoreReviews}
           disabled={loadingMoreReviews}
@@ -125,7 +133,7 @@ export default function VenueReviewList({
           ) : (
             <Text style={styles.loadMoreText}>See more reviews</Text>
           )}
-        </Pressable>
+        </PressableScale>
       ) : null}
     </View>
   )
@@ -154,17 +162,32 @@ const styles = StyleSheet.create({
     color: colors.textTag,
   },
   titleRule: { flex: 1, height: 1, backgroundColor: colors.borderLight },
-  loading: { fontSize: fontSizes.sm, fontFamily: fontFamilies.inter, color: colors.textMuted, marginTop: spacing.sm },
-  empty: { fontSize: fontSizes.sm, fontFamily: fontFamilies.inter, color: colors.textMuted, marginBottom: spacing.lg },
+  pressedDim: { opacity: 0.6 },
+  skeletonItem: { paddingVertical: spacing.lg },
+  skeletonName: { height: 10, width: 120, marginBottom: spacing.base },
+  skeletonLine: { height: 13, marginBottom: 12 },
+  skeletonLineShort: { width: '62%' },
+  empty: {
+    fontSize: fontSizes.base,
+    lineHeight: 24,
+    fontFamily: fontFamilies.frauncesItalic,
+    color: colors.textSecondary,
+    marginBottom: spacing.base,
+  },
   btnPrimary: {
-    paddingHorizontal: spacing.base,
-    paddingVertical: spacing.sm,
-    borderRadius: 8,
+    minHeight: 44,
+    paddingHorizontal: spacing.lg,
+    justifyContent: 'center',
     backgroundColor: colors.backgroundDark,
     alignSelf: 'flex-start',
-    marginTop: spacing.sm,
   },
-  btnPrimaryText: { fontSize: fontSizes.sm, fontFamily: fontFamilies.interSemiBold, color: '#fff' },
+  btnPrimaryText: {
+    fontSize: 12,
+    fontFamily: fontFamilies.interBold,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    color: '#fff',
+  },
   items: { gap: 0 },
   item: {
     paddingVertical: spacing.lg,
@@ -185,42 +208,30 @@ const styles = StyleSheet.create({
     letterSpacing: 1.1,
     color: colors.textPrimary,
   },
-  date: { fontSize: 12, fontFamily: fontFamilies.inter, color: colors.textTag, marginTop: 2 },
-  ratingBadge: {
-    minWidth: 38,
-    height: 25,
-    paddingHorizontal: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#be185d',
-    borderWidth: 1,
-    borderColor: colors.browseAccentBorder,
-  },
-  ratingBadgeText: {
-    fontSize: 12,
-    fontFamily: fontFamilies.frauncesSemiBold,
-    color: colors.textOnDark,
-  },
+  date: { fontSize: 12, fontFamily: fontFamilies.inter, color: colors.textSecondary, marginTop: 2 },
   text: {
     fontSize: fontSizes.base,
     lineHeight: 26,
     fontFamily: fontFamilies.frauncesItalic,
-    color: '#27272a',
+    color: colors.textPrimary,
   },
   loadMoreBtn: {
     marginTop: spacing.lg,
-    alignSelf: 'flex-start',
-    paddingVertical: spacing.sm,
+    minHeight: 44,
+    minWidth: 180,
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingHorizontal: spacing.lg,
-    borderRadius: borderRadius.md,
-    borderWidth: 2,
-    borderColor: colors.borderInput,
+    borderWidth: 1,
+    borderColor: colors.backgroundDark,
     backgroundColor: colors.backgroundElevated,
   },
   loadMoreBtnDisabled: { opacity: 0.7 },
   loadMoreText: {
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.interSemiBold,
+    fontSize: 12,
+    fontFamily: fontFamilies.interBold,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
     color: colors.textPrimary,
   },
 })

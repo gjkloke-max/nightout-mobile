@@ -1,12 +1,13 @@
 import { useLayoutEffect, useState } from 'react'
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking, Alert, Platform } from 'react-native'
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Linking, Alert, Platform } from 'react-native'
 import Constants from 'expo-constants'
 import { useNavigation } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Pencil, Bell, SlidersHorizontal, Lock, Shield, FileText, LogOut, Trash2, ChevronRight } from 'lucide-react-native'
 import { useAuth } from '../contexts/AuthContext'
-import { colors, fontFamilies, spacing } from '../theme'
+import { colors, fontFamilies, fontSizes, spacing, pressScale } from '../theme'
 import { config } from '../lib/config'
+import PressableScale from '../components/ui/PressableScale'
 
 /** "1.0.1 (15)": the version and store build number baked into this build from app.config.js. */
 function appVersionLabel() {
@@ -15,6 +16,39 @@ function appVersionLabel() {
   const build = Platform.OS === 'ios' ? cfg.ios?.buildNumber : cfg.android?.versionCode
   if (!version) return ''
   return build != null && build !== '' ? `${version} (${build})` : version
+}
+
+/**
+ * One line of the settings list: icon, label, and a chevron when it leads somewhere. Every row is
+ * the same height and is one touch target. `tone` colours the two account actions at the end.
+ */
+function SettingsRow({ icon: Icon, label, onPress, tone, chevron = true, last, disabled, busy, role = 'button', haptic }) {
+  const tint = tone === 'danger' ? colors.error : tone === 'accent' ? colors.browseAccent : colors.textPrimary
+  return (
+    <PressableScale
+      style={[styles.row, !last && styles.rowBorder]}
+      scaleTo={pressScale.card}
+      dimTo={0.55}
+      haptic={haptic}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole={role}
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled, busy: !!busy }}
+    >
+      <View style={styles.rowLeft}>
+        <Icon size={20} color={tint} strokeWidth={1.75} />
+        <Text style={[styles.rowLabel, { color: tint }]} numberOfLines={1}>
+          {label}
+        </Text>
+      </View>
+      {busy ? (
+        <ActivityIndicator size="small" color={tint} />
+      ) : chevron ? (
+        <ChevronRight size={18} color={colors.textMuted} strokeWidth={1.75} />
+      ) : null}
+    </PressableScale>
+  )
 }
 
 /** Figma NewCo — node 123:2399 Settings */
@@ -91,99 +125,45 @@ export default function SettingsScreen() {
       style={styles.scroll}
       contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(spacing['2xl'], insets.bottom + spacing.xl) }]}
     >
-      <View style={styles.listCard}>
-        <TouchableOpacity
-          style={[styles.row, styles.rowBorder]}
-          onPress={() => navigation.navigate('EditProfile')}
-          activeOpacity={0.65}
-        >
-          <View style={styles.rowLeft}>
-            <Pencil size={20} color={colors.textPrimary} strokeWidth={2} />
-            <Text style={styles.rowLabel}>Edit Profile</Text>
-          </View>
-          <ChevronRight size={20} color={colors.textMuted} strokeWidth={2} />
-        </TouchableOpacity>
+      {/* Three groups, told apart by the space between them: you, the small print, leaving. */}
+      <View style={[styles.group, styles.groupFirst]}>
+        <SettingsRow icon={Pencil} label="Edit Profile" onPress={() => navigation.navigate('EditProfile')} />
+        <SettingsRow icon={Bell} label="Notification Settings" onPress={() => navigation.navigate('NotificationSettings')} />
+        <SettingsRow icon={SlidersHorizontal} label="Edit Preferences" onPress={() => navigation.navigate('EditPreferences')} />
+        <SettingsRow icon={Lock} label="Account Privacy" onPress={() => navigation.navigate('AccountPrivacy')} last />
+      </View>
 
-        <TouchableOpacity
-          style={[styles.row, styles.rowBorder]}
-          onPress={() => navigation.navigate('NotificationSettings')}
-          activeOpacity={0.65}
-        >
-          <View style={styles.rowLeft}>
-            <Bell size={20} color={colors.textPrimary} strokeWidth={2} />
-            <Text style={styles.rowLabel}>Notification Settings</Text>
-          </View>
-          <ChevronRight size={20} color={colors.textMuted} strokeWidth={2} />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.row, styles.rowBorder]}
-          onPress={() => navigation.navigate('EditPreferences')}
-          activeOpacity={0.65}
-        >
-          <View style={styles.rowLeft}>
-            <SlidersHorizontal size={20} color={colors.textPrimary} strokeWidth={2} />
-            <Text style={styles.rowLabel}>Edit Preferences</Text>
-          </View>
-          <ChevronRight size={20} color={colors.textMuted} strokeWidth={2} />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.row, styles.rowBorder]}
-          onPress={() => navigation.navigate('AccountPrivacy')}
-          activeOpacity={0.65}
-        >
-          <View style={styles.rowLeft}>
-            <Lock size={20} color={colors.textPrimary} strokeWidth={2} />
-            <Text style={styles.rowLabel}>Account Privacy</Text>
-          </View>
-          <ChevronRight size={20} color={colors.textMuted} strokeWidth={2} />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.row, styles.rowBorder]}
+      <View style={styles.group}>
+        <SettingsRow
+          icon={Shield}
+          label="Privacy Policy"
           onPress={() => openLegal('/privacy')}
-          activeOpacity={0.65}
           disabled={!config.webAppUrl}
-        >
-          <View style={styles.rowLeft}>
-            <Shield size={20} color={colors.textPrimary} strokeWidth={2} />
-            <Text style={styles.rowLabel}>Privacy Policy</Text>
-          </View>
-          <ChevronRight size={20} color={colors.textMuted} strokeWidth={2} />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.row, styles.rowBorder]}
+          role="link"
+        />
+        <SettingsRow
+          icon={FileText}
+          label="Terms of Service"
           onPress={() => openLegal('/terms')}
-          activeOpacity={0.65}
           disabled={!config.webAppUrl}
-        >
-          <View style={styles.rowLeft}>
-            <FileText size={20} color={colors.textPrimary} strokeWidth={2} />
-            <Text style={styles.rowLabel}>Terms of Service</Text>
-          </View>
-          <ChevronRight size={20} color={colors.textMuted} strokeWidth={2} />
-        </TouchableOpacity>
+          role="link"
+          last
+        />
+      </View>
 
-        <TouchableOpacity style={styles.row} onPress={handleLogout} activeOpacity={0.65}>
-          <View style={styles.rowLeft}>
-            <LogOut size={20} color={colors.profileAccent} strokeWidth={2} />
-            <Text style={styles.logoutLabel}>Logout</Text>
-          </View>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.row}
+      <View style={styles.group}>
+        <SettingsRow icon={LogOut} label="Logout" onPress={handleLogout} tone="accent" chevron={false} />
+        <SettingsRow
+          icon={Trash2}
+          label={deleting ? 'Deleting account...' : 'Delete Account'}
           onPress={handleDeleteAccount}
-          activeOpacity={0.65}
+          tone="danger"
+          chevron={false}
+          haptic="warning"
           disabled={deleting}
-        >
-          <View style={styles.rowLeft}>
-            <Trash2 size={20} color={colors.error} strokeWidth={2} />
-            <Text style={styles.deleteLabel}>{deleting ? 'Deleting account...' : 'Delete Account'}</Text>
-          </View>
-        </TouchableOpacity>
+          busy={deleting}
+          last
+        />
       </View>
 
       <Text style={styles.version}>Version {appVersionLabel()}</Text>
@@ -199,55 +179,50 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingTop: 0,
   },
-  listCard: {
+  group: {
+    marginTop: spacing.xl,
     backgroundColor: colors.backgroundElevated,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  // Sits directly under the header, which already draws the line above it.
+  groupFirst: {
+    marginTop: 0,
+    borderTopWidth: 0,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 61,
-    paddingHorizontal: 24,
-    paddingVertical: 18,
+    minHeight: 56,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.base,
+    gap: spacing.md,
   },
   rowBorder: {
-    borderBottomWidth: 1,
-    borderBottomColor: '#F4F4F5',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
   },
   rowLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
+    gap: spacing.base,
     flex: 1,
     minWidth: 0,
   },
   rowLabel: {
-    fontSize: 14,
+    flexShrink: 1,
+    fontSize: fontSizes.sm,
     lineHeight: 20,
     fontFamily: fontFamilies.interMedium,
-    color: colors.textPrimary,
-  },
-  logoutLabel: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontFamily: fontFamilies.interMedium,
-    color: colors.profileAccent,
-  },
-  deleteLabel: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontFamily: fontFamilies.interMedium,
-    color: colors.error,
   },
   version: {
     marginTop: spacing.xl,
     textAlign: 'center',
-    fontSize: 12,
+    fontSize: fontSizes.xs,
     lineHeight: 16,
-    fontFamily: 'Georgia',
-    fontStyle: 'italic',
-    color: colors.textTag,
+    fontFamily: fontFamilies.frauncesItalic,
+    color: colors.textSecondary,
   },
 })

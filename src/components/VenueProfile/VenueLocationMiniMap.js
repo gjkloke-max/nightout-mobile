@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { View, StyleSheet } from 'react-native'
 import MapView, { Marker } from 'react-native-maps'
 import * as Location from 'expo-location'
-import { colors } from '../../theme'
+import { colors, spacing } from '../../theme'
 
 /** ~street-level preview; matches web VenueLocationMiniMap intent */
 const LAT_DELTA = 0.008
@@ -75,14 +75,14 @@ export default function VenueLocationMiniMap({ lat, lng, venueId }) {
 }
 
 const styles = StyleSheet.create({
+  // The frame only: square, like the photographs on the page, with a hairline edge.
   wrap: {
-    marginTop: 14,
+    marginTop: spacing.md,
     height: 176,
-    borderRadius: 10,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-    backgroundColor: colors.borderLight,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderInput,
+    backgroundColor: colors.backgroundMuted,
   },
   map: {
     width: '100%',
@@ -94,6 +94,6 @@ const styles = StyleSheet.create({
     borderRadius: 7,
     backgroundColor: colors.browseAccent,
     borderWidth: 2,
-    borderColor: '#fff',
+    borderColor: colors.textOnDark,
   },
 })

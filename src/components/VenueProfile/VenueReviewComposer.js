@@ -3,18 +3,21 @@ import {
   View,
   Text,
   TextInput,
-  Pressable,
   StyleSheet,
   ActivityIndicator,
   ScrollView,
-  Image,
   Alert,
 } from 'react-native'
 import Slider from '@react-native-community/slider'
-import * as Haptics from 'expo-haptics'
 import * as ImagePicker from 'expo-image-picker'
-import { MapPin } from 'lucide-react-native'
+import { Plus, X } from 'lucide-react-native'
 import { colors, fontSizes, fontFamilies, spacing } from '../../theme'
+import { pressScale } from '../../theme/motion'
+import PressableScale from '../ui/PressableScale'
+import FadeImage from '../ui/FadeImage'
+import RatingBadge from '../ui/RatingBadge'
+import { ErrorNotice } from '../ui/StateViews'
+import { haptics } from '../../utils/haptics'
 
 const MAX_PHOTOS = 5
 
@@ -44,6 +47,8 @@ const VenueReviewComposer = forwardRef(function VenueReviewComposer(
   const [photos, setPhotos] = useState([])
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
+  /** Presentation only: which text box has the cursor, for its focus border. */
+  const [focusedField, setFocusedField] = useState(null)
   const lastHapticSliderStepRef = useRef(
     Math.round(Number(existingReview?.rating10 ?? 8) * 10)
   )
@@ -90,6 +95,7 @@ const VenueReviewComposer = forwardRef(function VenueReviewComposer(
     setError(null)
     try {
       await onSubmit({ venueId, rating: numRating, text, photos })
+      haptics.success()
       onCancel?.()
     } catch (err) {
       setError(err?.message || 'Failed to save review')
@@ -129,48 +135,64 @@ const VenueReviewComposer = forwardRef(function VenueReviewComposer(
     const step = Math.round(rounded * 10)
     if (lastHapticSliderStepRef.current !== step) {
       lastHapticSliderStepRef.current = step
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+      haptics.selection()
     }
   }, [])
+
+  /** One attached photograph: a square tile with a remove button in its corner. */
+  const renderPhotoTile = (p, i) => (
+    <View key={i} style={styles.photoCell}>
+      <FadeImage uri={p.uri} style={styles.photoImg} accessibilityLabel={`Photo ${i + 1} of ${photos.length}`} />
+      <PressableScale
+        style={styles.photoRemove}
+        scaleTo={pressScale.icon}
+        dimTo={0.7}
+        onPress={() => handleRemovePhoto(i)}
+        accessibilityRole="button"
+        accessibilityLabel={`Remove photo ${i + 1}`}
+      >
+        <View style={styles.photoRemoveDisc}>
+          <X size={14} color={colors.textOnDark} strokeWidth={2.25} />
+        </View>
+      </PressableScale>
+    </View>
+  )
 
   const renderEmbedded = () => (
     <>
       <View style={styles.embedSection}>
         <Text style={styles.embedLabel}>Place</Text>
-        <View style={styles.placeCard}>
-          {venuePhotoUrl ? (
-            <Image source={{ uri: venuePhotoUrl }} style={styles.placeThumb} />
-          ) : (
-            <View style={[styles.placeThumb, styles.placeThumbPh]} />
-          )}
+        {/* The same venue panel as a review in the feed: the photograph runs to its edge. */}
+        <View style={styles.placePanel}>
+          <FadeImage uri={venuePhotoUrl} style={styles.placeThumb} iconSize={20} />
           <View style={styles.placeInfo}>
-            <Text style={styles.placeName} numberOfLines={1}>
+            <Text style={styles.placeName} numberOfLines={2}>
               {venueName || 'Venue'}
             </Text>
             {venueNeighborhood ? (
-              <View style={styles.placeHoodRow}>
-                <MapPin size={12} color="#71717b" strokeWidth={2} />
-                <Text style={styles.placeHood} numberOfLines={1}>
-                  {venueNeighborhood}
-                </Text>
-              </View>
+              <Text style={styles.placeHood} numberOfLines={1}>
+                {venueNeighborhood}
+              </Text>
             ) : null}
           </View>
           {onChangePlace ? (
-            <Pressable onPress={onChangePlace} hitSlop={8}>
-              <Text style={styles.changeBtn}>Change</Text>
-            </Pressable>
+            <PressableScale
+              style={styles.changeBtn}
+              onPress={onChangePlace}
+              accessibilityRole="button"
+              accessibilityLabel="Change place"
+            >
+              <Text style={styles.changeText}>Change</Text>
+            </PressableScale>
           ) : null}
         </View>
       </View>
 
       <View style={styles.embedSection}>
-        <Text style={styles.embedLabel}>Your rating</Text>
-        <View style={styles.ratingCenter}>
-          <View style={styles.ratingBadgeRow}>
-            <View style={styles.ratingNumBox}>
-              <Text style={styles.ratingNumText}>{ratingDisplay.toFixed(1)}</Text>
-            </View>
+        <View style={styles.ratingHead}>
+          <Text style={[styles.embedLabel, styles.embedLabelInline]}>Your rating</Text>
+          <View style={styles.ratingValue}>
+            <RatingBadge value={ratingDisplay.toFixed(1)} size="lg" />
             <Text style={styles.ratingSuffix}>/10</Text>
           </View>
         </View>
@@ -182,43 +204,44 @@ const VenueReviewComposer = forwardRef(function VenueReviewComposer(
           value={ratingDisplay}
           onValueChange={handleSliderChange}
           minimumTrackTintColor={colors.browseAccent}
-          maximumTrackTintColor="#f4f4f5"
+          maximumTrackTintColor={colors.borderInput}
           thumbTintColor={colors.browseAccent}
+          accessibilityLabel="Your rating"
         />
       </View>
 
       <View style={styles.embedSection}>
         <Text style={styles.embedLabel}>Your review</Text>
         <TextInput
-          style={styles.embedTextarea}
+          style={[styles.embedTextarea, focusedField === 'review' && styles.fieldFocused]}
           value={text}
           onChangeText={setText}
           placeholder={REVIEW_PLACEHOLDER_EMBEDDED}
-          placeholderTextColor="#d4d4d8"
+          placeholderTextColor={colors.textMuted}
           multiline
           textAlignVertical="top"
+          onFocus={() => setFocusedField('review')}
+          onBlur={() => setFocusedField(null)}
+          accessibilityLabel="Your review"
         />
       </View>
 
-      <View style={[styles.embedSection, styles.embedPhotosWrap]}>
-        <Pressable
-          style={[styles.addPhotoDashed, !canAddMore && styles.addPhotoDisabled]}
-          onPress={handleAddPhoto}
-          disabled={!canAddMore}
-        >
-          <Text style={styles.addPhotoPlus}>+</Text>
-          <Text style={styles.addPhotoCap}>Add</Text>
-        </Pressable>
-        <View style={styles.photosRow}>
-          {photos.map((p, i) => (
-            <View key={i} style={styles.photoPreview}>
-              <Image source={{ uri: p.uri }} style={styles.photoImg} />
-              <Pressable style={styles.photoRemove} onPress={() => handleRemovePhoto(i)}>
-                <Text style={styles.photoRemoveText}>×</Text>
-              </Pressable>
-            </View>
-          ))}
+      <View style={[styles.embedSection, styles.photoGrid]}>
+        <View style={styles.photoCell}>
+          <PressableScale
+            style={[styles.photoAdd, !canAddMore && styles.photoAddDisabled]}
+            haptic="tap"
+            onPress={handleAddPhoto}
+            disabled={!canAddMore}
+            accessibilityRole="button"
+            accessibilityLabel="Add photos"
+            accessibilityState={{ disabled: !canAddMore }}
+          >
+            <Plus size={22} color={canAddMore ? colors.textSecondary : colors.textMuted} strokeWidth={1.5} />
+            <Text style={[styles.photoAddCap, !canAddMore && styles.photoAddCapDisabled]}>Add</Text>
+          </PressableScale>
         </View>
+        {photos.map(renderPhotoTile)}
       </View>
     </>
   )
@@ -226,9 +249,9 @@ const VenueReviewComposer = forwardRef(function VenueReviewComposer(
   const renderClassic = () => (
     <>
       <View style={styles.field}>
-        <Text style={styles.label}>Rating (0–10)</Text>
+        <Text style={styles.embedLabel}>Rating (0–10)</Text>
         <TextInput
-          style={styles.input}
+          style={[styles.input, focusedField === 'rating' && styles.fieldFocused]}
           value={String(rating)}
           onChangeText={(t) => {
             const n = parseFloat(t.replace(',', '.'))
@@ -241,39 +264,42 @@ const VenueReviewComposer = forwardRef(function VenueReviewComposer(
           }}
           keyboardType="decimal-pad"
           placeholder="8"
+          placeholderTextColor={colors.textMuted}
+          onFocus={() => setFocusedField('rating')}
+          onBlur={() => setFocusedField(null)}
         />
       </View>
       <View style={styles.field}>
-        <Text style={styles.label}>Your review</Text>
+        <Text style={styles.embedLabel}>Your review</Text>
         <TextInput
-          style={[styles.input, styles.textArea]}
+          style={[styles.input, styles.textArea, focusedField === 'review' && styles.fieldFocused]}
           value={text}
           onChangeText={(t) => setText(t)}
           placeholder="Share your experience..."
+          placeholderTextColor={colors.textMuted}
           multiline
           numberOfLines={4}
+          onFocus={() => setFocusedField('review')}
+          onBlur={() => setFocusedField(null)}
         />
       </View>
       <View style={styles.field}>
-        <Text style={styles.label}>Photos (optional)</Text>
-        <View style={styles.photosRow}>
-          {photos.map((p, i) => (
-            <View key={i} style={styles.photoPreview}>
-              <Image source={{ uri: p.uri }} style={styles.photoImg} />
-              <Pressable style={styles.photoRemove} onPress={() => handleRemovePhoto(i)}>
-                <Text style={styles.photoRemoveText}>×</Text>
-              </Pressable>
-            </View>
-          ))}
+        <Text style={styles.embedLabel}>Photos (optional)</Text>
+        <View style={styles.photoGrid}>
+          {photos.map(renderPhotoTile)}
           {canAddMore ? (
-            <Pressable style={styles.photoAdd} onPress={handleAddPhoto}>
-              <Text style={styles.photoAddText}>+ Add photo</Text>
-            </Pressable>
+            <View style={styles.photoCell}>
+              <PressableScale style={styles.photoAdd} haptic="tap" onPress={handleAddPhoto} accessibilityRole="button">
+                <Text style={styles.photoAddCap}>+ Add photo</Text>
+              </PressableScale>
+            </View>
           ) : null}
         </View>
       </View>
     </>
   )
+
+  const submitDisabled = submitting || (embeddedInFlow && !String(text).trim())
 
   return (
     <View style={containerPad}>
@@ -284,7 +310,7 @@ const VenueReviewComposer = forwardRef(function VenueReviewComposer(
       )}
       <ScrollView style={styles.form} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {embeddedInFlow ? renderEmbedded() : renderClassic()}
-        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+        <ErrorNotice message={error} style={styles.errorNotice} />
         {(!embeddedInFlow || showEmbeddedActions) && (
           <View
             style={[
@@ -292,22 +318,21 @@ const VenueReviewComposer = forwardRef(function VenueReviewComposer(
               embeddedInFlow && showEmbeddedActions && styles.actionsEmbedded,
             ]}
           >
-            <Pressable style={styles.btnSecondary} onPress={onCancel}>
+            <PressableScale style={styles.btnSecondary} onPress={onCancel} accessibilityRole="button">
               <Text style={styles.btnSecondaryText}>Cancel</Text>
-            </Pressable>
-            <Pressable
-              style={[
-                styles.btnPrimary,
-                embeddedInFlow && showEmbeddedActions && styles.btnPrimaryVenue,
-                submitting && styles.btnDisabled,
-              ]}
+            </PressableScale>
+            <PressableScale
+              style={[styles.btnPrimary, submitDisabled && !submitting && styles.btnPrimaryDisabled]}
+              dimTo={1}
               onPress={handleSubmit}
-              disabled={submitting || (embeddedInFlow && !String(text).trim())}
+              disabled={submitDisabled}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: submitDisabled, busy: submitting }}
             >
               {submitting ? (
                 <ActivityIndicator size="small" color={colors.textOnDark} />
               ) : (
-                <Text style={styles.btnPrimaryText}>
+                <Text style={[styles.btnPrimaryText, submitDisabled && styles.btnPrimaryTextDisabled]}>
                   {embeddedInFlow && showEmbeddedActions
                     ? existingReview
                       ? 'Update'
@@ -317,7 +342,7 @@ const VenueReviewComposer = forwardRef(function VenueReviewComposer(
                       : 'Submit review'}
                 </Text>
               )}
-            </Pressable>
+            </PressableScale>
           </View>
         )}
       </ScrollView>
@@ -327,182 +352,210 @@ const VenueReviewComposer = forwardRef(function VenueReviewComposer(
 
 export default VenueReviewComposer
 
+// Half the space between two photo tiles: each cell carries it as padding and the row pulls it back
+// at the edges, so three tiles fill the width exactly (the same grid as a review's photographs).
+const PHOTO_INSET = 3
+
 const styles = StyleSheet.create({
-  container: { paddingHorizontal: spacing.base, paddingVertical: spacing.lg },
-  containerEmbedded: { paddingHorizontal: 20, paddingBottom: spacing.xl },
+  container: { paddingHorizontal: spacing.xl, paddingVertical: spacing.lg },
+  containerEmbedded: { paddingHorizontal: spacing.xl, paddingTop: spacing.xl, paddingBottom: spacing.xl },
   title: {
-    fontSize: fontSizes.lg,
+    fontSize: fontSizes.xl,
+    lineHeight: 26,
     fontFamily: fontFamilies.frauncesSemiBold,
     color: colors.textPrimary,
     marginBottom: spacing.lg,
   },
   form: {},
-  embedSection: { marginBottom: spacing.lg },
+  embedSection: { marginBottom: spacing.xl },
+  // Field labels: small Inter capitals, the same voice as the labels on the venue page.
   embedLabel: {
-    fontSize: 12,
+    fontSize: fontSizes.meta,
+    lineHeight: 14,
     fontFamily: fontFamilies.interSemiBold,
-    fontWeight: '600',
-    letterSpacing: 0.6,
+    letterSpacing: 1.2,
     textTransform: 'uppercase',
-    color: '#71717b',
-    marginBottom: 12,
+    color: colors.textSecondary,
+    marginBottom: spacing.md,
   },
-  placeCard: {
+  embedLabelInline: { marginBottom: 0 },
+
+  // The place being reviewed
+  placePanel: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    backgroundColor: colors.backgroundElevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderInput,
+  },
+  placeThumb: { width: 76, minHeight: 76 },
+  placeInfo: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'center',
+    paddingVertical: spacing.md,
+    paddingLeft: spacing.base,
+    paddingRight: spacing.sm,
+  },
+  placeName: {
+    fontSize: 19,
+    lineHeight: 24,
+    letterSpacing: -0.2,
+    fontFamily: fontFamilies.frauncesRegular,
+    color: colors.textPrimary,
+  },
+  placeHood: {
+    fontSize: 10.5,
+    lineHeight: 14,
+    fontFamily: fontFamilies.interMedium,
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
+    color: colors.textSecondary,
+    marginTop: 4,
+  },
+  changeBtn: {
+    alignSelf: 'center',
+    minHeight: 44,
+    minWidth: 44,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+  },
+  changeText: {
+    fontSize: fontSizes.meta,
+    fontFamily: fontFamilies.interBold,
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
+    color: colors.browseAccent,
+  },
+
+  // The rating: its value on the right of the label, the slider across the full width beneath.
+  ratingHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 13,
-    backgroundColor: '#fafafa',
-    borderWidth: 0.89,
-    borderColor: 'rgba(228,228,231,0.6)',
-    borderRadius: 16,
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
   },
-  placeThumb: { width: 48, height: 48, borderRadius: 14 },
-  placeThumbPh: { backgroundColor: '#f4f4f5' },
-  placeInfo: { flex: 1, minWidth: 0 },
-  placeName: {
-    fontSize: 14,
-    fontFamily: fontFamilies.interSemiBold,
-    fontWeight: '600',
-    color: '#18181b',
-  },
-  placeHoodRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  placeHood: { fontSize: 12, fontFamily: fontFamilies.inter, color: '#71717b', flex: 1 },
-  changeBtn: { fontSize: 14, fontFamily: fontFamilies.interMedium, fontWeight: '500', color: '#2563eb' },
-  ratingCenter: { alignItems: 'center', marginBottom: 8 },
-  ratingBadgeRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
-  ratingNumBox: {
-    backgroundColor: colors.browseAccent,
-    borderWidth: 0.89,
-    borderColor: colors.browseAccentBorder,
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    minWidth: 64,
-    alignItems: 'center',
-  },
-  ratingNumText: {
-    fontSize: 24,
-    fontFamily: fontFamilies.frauncesSemiBold,
-    fontWeight: '700',
-    color: '#fff',
-  },
+  ratingValue: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
   ratingSuffix: {
-    fontSize: 13,
+    fontSize: fontSizes.xs,
     fontFamily: fontFamilies.interBold,
-    fontWeight: '700',
     letterSpacing: 1,
-    color: '#9f9fa9',
+    color: colors.textTag,
   },
-  slider: { width: '100%', height: 40 },
+  slider: { width: '100%', height: 44 },
+
+  // Text boxes: a white field with a square edge that darkens while it has the cursor.
   embedTextarea: {
-    minHeight: 140,
-    fontSize: 18,
-    lineHeight: 29,
-    fontFamily: fontFamilies.inter,
-    color: '#18181b',
-  },
-  embedPhotosWrap: {
-    paddingTop: 16,
-    borderTopWidth: 0.89,
-    borderTopColor: '#f4f4f5',
-  },
-  addPhotoDashed: {
-    width: '100%',
-    minHeight: 80,
-    borderWidth: 1.78,
-    borderColor: '#e4e4e7',
-    borderStyle: 'dashed',
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    marginBottom: 8,
-  },
-  addPhotoDisabled: { opacity: 0.5 },
-  addPhotoPlus: { fontSize: 24, color: '#9f9fa9', lineHeight: 28 },
-  addPhotoCap: {
-    fontSize: 10,
-    fontFamily: fontFamilies.interMedium,
-    fontWeight: '500',
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-    color: '#9f9fa9',
-  },
-  field: { marginBottom: spacing.lg },
-  label: {
-    fontSize: fontSizes.sm,
-    fontFamily: fontFamilies.interMedium,
-    color: colors.textSecondary,
-    marginBottom: spacing.xs,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
+    minHeight: 168,
     paddingHorizontal: spacing.base,
-    paddingVertical: spacing.sm,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.md,
+    fontSize: fontSizes.base,
+    lineHeight: 24,
+    fontFamily: fontFamilies.inter,
+    color: colors.textPrimary,
+    backgroundColor: colors.backgroundElevated,
+    borderWidth: 1,
+    borderColor: colors.borderInput,
+  },
+  fieldFocused: { borderColor: colors.textPrimary },
+  field: { marginBottom: spacing.lg },
+  input: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: colors.borderInput,
+    paddingHorizontal: spacing.base,
+    paddingVertical: spacing.md,
     fontSize: fontSizes.base,
     fontFamily: fontFamilies.inter,
     color: colors.textPrimary,
     backgroundColor: colors.backgroundElevated,
   },
-  textArea: { minHeight: 100, textAlignVertical: 'top' },
-  photosRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  photoPreview: { width: 72, height: 72, borderRadius: 12, overflow: 'hidden', position: 'relative' },
+  textArea: { minHeight: 120, textAlignVertical: 'top' },
+
+  // Photographs: square tiles, three to a row, the "add" tile first.
+  photoGrid: { flexDirection: 'row', flexWrap: 'wrap', margin: -PHOTO_INSET },
+  photoCell: { width: '33.333%', aspectRatio: 1, padding: PHOTO_INSET },
   photoImg: { width: '100%', height: '100%' },
+  // A 44 pt target in the tile's corner; the dark disc is what is seen.
   photoRemove: {
     position: 'absolute',
-    top: 4,
-    right: 4,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    top: PHOTO_INSET,
+    right: PHOTO_INSET,
+    width: 44,
+    height: 44,
+    alignItems: 'flex-end',
+    justifyContent: 'flex-start',
+    padding: 6,
+  },
+  photoRemoveDisc: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(24, 24, 27, 0.72)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  photoRemoveText: { color: '#fff', fontSize: 18, lineHeight: 20 },
   photoAdd: {
-    width: 72,
-    height: 72,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderStyle: 'dashed',
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: spacing.xs,
+    backgroundColor: colors.backgroundElevated,
+    borderWidth: 1,
+    borderColor: colors.borderInput,
   },
-  photoAddText: { fontSize: fontSizes.sm, fontFamily: fontFamilies.inter, color: colors.textMuted },
-  errorText: { fontSize: fontSizes.sm, fontFamily: fontFamilies.inter, color: colors.error, marginBottom: spacing.sm },
-  actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg },
+  photoAddDisabled: { borderColor: colors.border, backgroundColor: 'transparent' },
+  photoAddCap: {
+    fontSize: fontSizes.micro,
+    fontFamily: fontFamilies.interBold,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    color: colors.textSecondary,
+    textAlign: 'center',
+  },
+  photoAddCapDisabled: { color: colors.textMuted },
+
+  errorNotice: { marginBottom: spacing.sm },
+  actions: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.lg },
   actionsEmbedded: {
     marginTop: spacing.lg,
     paddingTop: spacing.base,
-    borderTopWidth: 1,
-    borderTopColor: '#f4f4f5',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.borderInput,
   },
   btnSecondary: {
     flex: 1,
-    paddingVertical: spacing.sm,
-    borderRadius: 12,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
+    minHeight: 46,
+    paddingHorizontal: spacing.base,
     alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.backgroundElevated,
+    borderWidth: 1,
+    borderColor: colors.backgroundDark,
   },
-  btnSecondaryText: { fontSize: fontSizes.base, fontFamily: fontFamilies.interMedium, color: colors.textPrimary },
+  btnSecondaryText: {
+    fontSize: fontSizes.xs,
+    fontFamily: fontFamilies.interBold,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    color: colors.textPrimary,
+  },
   btnPrimary: {
     flex: 1,
-    paddingVertical: spacing.sm,
-    borderRadius: 12,
-    backgroundColor: colors.accent,
+    minHeight: 46,
+    paddingHorizontal: spacing.base,
     alignItems: 'center',
-  },
-  btnPrimaryVenue: {
+    justifyContent: 'center',
     backgroundColor: colors.browseAccent,
   },
-  btnDisabled: { opacity: 0.7 },
-  btnPrimaryText: { fontSize: fontSizes.base, fontFamily: fontFamilies.interSemiBold, color: colors.textOnDark },
+  btnPrimaryDisabled: { backgroundColor: colors.backgroundMuted },
+  btnPrimaryText: {
+    fontSize: fontSizes.xs,
+    fontFamily: fontFamilies.interBold,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    color: colors.textOnDark,
+  },
+  btnPrimaryTextDisabled: { color: colors.textMuted },
 })

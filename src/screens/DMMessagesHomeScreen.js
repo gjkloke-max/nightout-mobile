@@ -4,9 +4,7 @@ import {
   Text,
   StyleSheet,
   FlatList,
-  TouchableOpacity,
   Image,
-  Pressable,
 } from 'react-native'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -15,7 +13,10 @@ import { useAuth } from '../contexts/AuthContext'
 import { listConversations, displayNameFromProfile } from '../services/messaging'
 import { formatDmRelativeTime } from '../utils/dmRelativeTime'
 import { formatDmMessagePreview } from '../utils/dmVenueShareMessage'
-import { colors, fontFamilies, fontSizes, fontWeights, spacing, borderRadius } from '../theme'
+import { colors, fontFamilies, fontSizes, spacing } from '../theme'
+import { pressScale } from '../theme/motion'
+import PressableScale from '../components/ui/PressableScale'
+import { LoadingState, EmptyState } from '../components/ui/StateViews'
 
 export default function DMMessagesHomeScreen() {
   const navigation = useNavigation()
@@ -57,9 +58,13 @@ export default function DMMessagesHomeScreen() {
     const time = formatDmRelativeTime(row.last_message_at || row.updated_at)
 
     return (
-      <Pressable
+      <PressableScale
         style={styles.row}
+        scaleTo={pressScale.card}
+        dimTo={0.9}
         onPress={() => navigation.navigate('DMConversation', { conversationId: row.conversation_id })}
+        accessibilityRole="button"
+        accessibilityLabel={[name, unread ? 'unread' : null, preview, time].filter(Boolean).join(', ')}
       >
         <View style={styles.avatar}>
           {row.other_avatar_url ? (
@@ -73,45 +78,64 @@ export default function DMMessagesHomeScreen() {
             <Text style={[styles.name, unread && styles.nameUnread]} numberOfLines={1}>
               {name}
             </Text>
-            <Text style={styles.time}>{time}</Text>
+            <Text style={[styles.time, unread && styles.timeUnread]}>{time}</Text>
           </View>
-          <Text style={[styles.preview, unread ? styles.previewActive : styles.previewMuted]} numberOfLines={1}>
-            {preview || '—'}
-          </Text>
+          <View style={styles.rowBottom}>
+            <Text style={[styles.preview, unread ? styles.previewActive : styles.previewMuted]} numberOfLines={1}>
+              {preview || '—'}
+            </Text>
+            {unread ? <View style={styles.dot} /> : null}
+          </View>
         </View>
-        {unread ? <View style={styles.dot} /> : <View style={{ width: 8 }} />}
-      </Pressable>
+      </PressableScale>
     )
   }
 
   return (
     <View style={[styles.container, { paddingTop: Math.max(spacing.lg, insets.top) }]}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.headerBtn} hitSlop={12} accessibilityLabel="Back">
-          <ChevronLeft size={24} color={colors.textPrimary} strokeWidth={2} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle} pointerEvents="none">
+        <PressableScale
+          onPress={() => navigation.goBack()}
+          style={styles.headerBtn}
+          scaleTo={pressScale.icon}
+          dimTo={0.6}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+        >
+          <ChevronLeft size={24} color={colors.textPrimary} strokeWidth={1.75} />
+        </PressableScale>
+        <Text style={styles.headerTitle} pointerEvents="none" accessibilityRole="header">
           Messages
         </Text>
-        <TouchableOpacity
+        <PressableScale
           onPress={() => navigation.navigate('DMNewMessage')}
           style={styles.headerBtn}
-          hitSlop={12}
+          scaleTo={pressScale.icon}
+          dimTo={0.6}
+          haptic="tap"
+          accessibilityRole="button"
           accessibilityLabel="New message"
         >
-          <MessageSquarePlus size={22} color={colors.textPrimary} strokeWidth={2} />
-        </TouchableOpacity>
+          <MessageSquarePlus size={22} color={colors.textPrimary} strokeWidth={1.75} />
+        </PressableScale>
       </View>
 
-      {loading ? (
-        <Text style={styles.empty}>Loading…</Text>
+      {/* Coming back to this screen refreshes the list; the spinner is only for the first load,
+          so the conversations already on screen do not blink away while it refreshes. */}
+      {loading && rows.length === 0 ? (
+        <LoadingState />
       ) : (
         <FlatList
           data={rows}
           keyExtractor={(r) => r.conversation_id}
           renderItem={renderItem}
-          ListEmptyComponent={<Text style={styles.empty}>No messages yet. Tap compose to start.</Text>}
-          contentContainerStyle={rows.length === 0 ? styles.emptyList : styles.listContent}
+          ListEmptyComponent={
+            <EmptyState icon={MessageSquarePlus} title="No messages yet." message="Tap compose to start." />
+          }
+          contentContainerStyle={
+            rows.length === 0 ? styles.emptyList : { paddingBottom: insets.bottom + spacing['3xl'] }
+          }
+          showsVerticalScrollIndicator={false}
         />
       )}
     </View>
@@ -124,72 +148,80 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.xl,
-    paddingVertical: 16,
-    minHeight: 64,
-    backgroundColor: colors.backgroundElevated,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    minHeight: 56,
+    // The icons sit in 44 pt targets; this lines their edges up with the page margin.
+    paddingHorizontal: spacing.xl - 11,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
-  headerBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  headerBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   headerTitle: {
     flex: 1,
     textAlign: 'center',
-    fontFamily: fontFamilies.frauncesRegular,
-    fontSize: 24,
-    lineHeight: 32,
+    fontFamily: fontFamilies.frauncesSemiBold,
+    fontSize: fontSizes['2xl'],
+    lineHeight: 28,
     color: colors.textPrimary,
   },
-  listContent: { paddingBottom: spacing['3xl'] },
+  // One conversation: a flat row on the page, with a hairline under the text column.
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: 16,
-    minHeight: 89,
-    backgroundColor: colors.backgroundElevated,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.backgroundMuted,
+    gap: spacing.base,
+    paddingLeft: spacing.xl,
   },
   avatar: {
-    width: 56,
-    height: 56,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 28,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderInput,
     overflow: 'hidden',
     backgroundColor: colors.backgroundMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarImg: { width: '100%', height: '100%' },
-  avatarText: { fontSize: fontSizes.sm, fontWeight: fontWeights.semibold, color: colors.textSecondary },
-  rowMain: { flex: 1, minWidth: 0, gap: 4 },
-  rowTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  avatarText: { fontFamily: fontFamilies.interSemiBold, fontSize: fontSizes.sm, color: colors.textSecondary },
+  rowMain: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 76,
+    justifyContent: 'center',
+    gap: 3,
+    paddingVertical: spacing.md,
+    paddingRight: spacing.xl,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
+  },
+  rowTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: spacing.sm },
   name: {
     flex: 1,
     fontFamily: fontFamilies.frauncesRegular,
-    fontSize: 16,
-    lineHeight: 24,
+    fontSize: fontSizes.lg,
+    lineHeight: 23,
     color: colors.textPrimary,
   },
   nameUnread: { fontFamily: fontFamilies.frauncesSemiBold },
-  time: { fontSize: 12, fontStyle: 'italic', color: colors.textTag },
-  preview: { fontSize: fontSizes.sm, fontWeight: fontWeights.medium, lineHeight: 20 },
+  time: {
+    fontFamily: fontFamilies.interMedium,
+    fontSize: fontSizes.micro,
+    lineHeight: 14,
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+    color: colors.textSecondary,
+  },
+  timeUnread: { color: colors.browseAccent },
+  rowBottom: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  preview: { flex: 1, fontFamily: fontFamilies.inter, fontSize: fontSizes.sm, lineHeight: 20 },
   previewMuted: { color: colors.textSecondary },
-  previewActive: { color: colors.textPrimary },
+  previewActive: { fontFamily: fontFamilies.interMedium, color: colors.textPrimary },
   dot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#a50036',
+    backgroundColor: colors.browseAccent,
   },
-  empty: {
-    padding: spacing.xl,
-    textAlign: 'center',
-    color: colors.textSecondary,
-    fontSize: fontSizes.sm,
-  },
-  emptyList: { flexGrow: 1, justifyContent: 'center' },
+  emptyList: { flexGrow: 1 },
 })

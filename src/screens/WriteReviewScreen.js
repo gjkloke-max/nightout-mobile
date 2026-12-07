@@ -4,17 +4,15 @@ import {
   Text,
   StyleSheet,
   TextInput,
-  Pressable,
   ScrollView,
   ActivityIndicator,
-  Image,
   KeyboardAvoidingView,
   Platform,
   BackHandler,
 } from 'react-native'
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native'
 import { WRITE_REVIEW_ORIGIN } from '../navigation/writeReviewOrigin'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { X, Search } from 'lucide-react-native'
 import { supabase } from '../lib/supabase'
 import { searchVenuesByName, fetchVenueById } from '../lib/venueService'
@@ -24,7 +22,13 @@ import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 import { emitReviewMutated } from '../constants/reviewMutated'
 import { useAuth } from '../contexts/AuthContext'
 import VenueReviewComposer from '../components/VenueProfile/VenueReviewComposer'
-import { colors, fontFamilies, spacing } from '../theme'
+import { colors, fontFamilies, fontSizes, spacing } from '../theme'
+import { pressScale } from '../theme/motion'
+import PressableScale from '../components/ui/PressableScale'
+import FadeInView from '../components/ui/FadeInView'
+import VenueRow from '../components/ui/VenueRow'
+import { VenueListSkeleton } from '../components/ui/Skeleton'
+import { LoadingState, EmptyState } from '../components/ui/StateViews'
 
 /**
  * Root stack: Write a review — search (Profile) or preset venue (Venue detail).
@@ -47,6 +51,9 @@ export default function WriteReviewScreen() {
   const [canPostReview, setCanPostReview] = useState(false)
   const [presetLoading, setPresetLoading] = useState(!!presetVenueId)
   const [presetError, setPresetError] = useState(null)
+  /** Presentation only: the search line darkens while it has the cursor. */
+  const [searchFocused, setSearchFocused] = useState(false)
+  const insets = useSafeAreaInsets()
 
   useEffect(() => {
     if (!presetVenueId) return
@@ -218,12 +225,50 @@ export default function WriteReviewScreen() {
     composerSubmitting ||
     (step === 'compose' && !canPostReview)
 
+  // The bar is the same in every state of the page, so the way out is always in the same place.
+  const header = (
+    <View style={styles.header}>
+      <PressableScale
+        style={styles.iconBtn}
+        scaleTo={pressScale.icon}
+        dimTo={0.6}
+        onPress={exitWriteReview}
+        accessibilityRole="button"
+        accessibilityLabel="Close"
+      >
+        <X size={22} color={colors.textPrimary} strokeWidth={1.75} />
+      </PressableScale>
+      <View style={styles.headerTitleWrap} pointerEvents="none">
+        <Text style={styles.headerTitle} numberOfLines={1} accessibilityRole="header">
+          {headerTitle}
+        </Text>
+      </View>
+      <PressableScale
+        style={[styles.postBtn, !postDisabled && styles.postBtnActive, composerSubmitting && styles.postBtnBusy]}
+        dimTo={1}
+        onPress={() => {
+          if (step === 'compose') composerRef.current?.submit?.()
+        }}
+        disabled={postDisabled}
+        hitSlop={POST_HIT_SLOP}
+        accessibilityRole="button"
+        accessibilityLabel="Post review"
+        accessibilityState={{ disabled: postDisabled, busy: composerSubmitting }}
+      >
+        {composerSubmitting ? (
+          <ActivityIndicator size="small" color={colors.textOnDark} />
+        ) : (
+          <Text style={[styles.postBtnText, !postDisabled && styles.postBtnTextActive]}>Post</Text>
+        )}
+      </PressableScale>
+    </View>
+  )
+
   if (presetVenueId && presetLoading) {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
-        <View style={styles.presetCenter}>
-          <ActivityIndicator size="large" color={colors.browseAccent} />
-        </View>
+        {header}
+        <LoadingState />
       </SafeAreaView>
     )
   }
@@ -231,12 +276,8 @@ export default function WriteReviewScreen() {
   if (presetVenueId && presetError) {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
-        <View style={styles.presetCenter}>
-          <Text style={styles.presetError}>{presetError}</Text>
-          <Pressable style={styles.presetBackBtn} onPress={exitWriteReview}>
-            <Text style={styles.presetBackText}>Go back</Text>
-          </Pressable>
-        </View>
+        {header}
+        <EmptyState title={presetError} actionLabel="Go back" onAction={exitWriteReview} />
       </SafeAreaView>
     )
   }
@@ -248,118 +289,101 @@ export default function WriteReviewScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={0}
       >
-        <View style={styles.header}>
-          <View style={[styles.headerSlot, styles.headerSlotLeft]}>
-            <Pressable
-              style={styles.iconBtn}
-              onPress={exitWriteReview}
-              hitSlop={12}
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-            >
-              <X size={24} color="#18181b" strokeWidth={2} />
-            </Pressable>
-          </View>
-          <View style={styles.headerTitleWrap} pointerEvents="none">
-            <Text style={styles.headerTitle} numberOfLines={1}>
-              {headerTitle}
-            </Text>
-          </View>
-          <View style={[styles.headerSlot, styles.headerSlotEnd]}>
-            <Pressable
-              style={[styles.postBtn, !postDisabled && styles.postBtnActive]}
-              onPress={() => {
-                if (step === 'compose') composerRef.current?.submit?.()
-              }}
-              disabled={postDisabled}
-              accessibilityRole="button"
-              accessibilityLabel="Post review"
-            >
-              {composerSubmitting ? (
-                <ActivityIndicator size="small" color={postDisabled ? '#71717b' : '#fff'} />
-              ) : (
-                <Text style={[styles.postBtnText, !postDisabled && styles.postBtnTextActive]}>Post</Text>
-              )}
-            </Pressable>
-          </View>
-        </View>
+        {header}
 
         <View style={styles.body}>
           {step === 'search' && (
             <>
               <View style={styles.searchBlock}>
                 <Text style={styles.fieldLabel}>Search for a place</Text>
-                <View style={styles.inputWrap}>
-                  <Search size={18} color="#9f9fa9" style={styles.searchIcon} strokeWidth={2} />
+                <View style={[styles.searchRow, searchFocused && styles.searchRowFocused]}>
+                  <View style={styles.searchIconSlot}>
+                    <Search size={18} color={colors.borderInput} strokeWidth={2} />
+                  </View>
                   <TextInput
-                    style={styles.input}
+                    style={styles.searchInput}
                     placeholder="Restaurant name, neighborhood, or cuisine..."
-                    placeholderTextColor="#9f9fa9"
+                    placeholderTextColor={colors.textTag}
                     value={searchQuery}
                     onChangeText={setSearchQuery}
                     autoFocus
                     autoCorrect={false}
                     autoCapitalize="none"
+                    onFocus={() => setSearchFocused(true)}
+                    onBlur={() => setSearchFocused(false)}
+                    accessibilityLabel="Search for a place"
                   />
                 </View>
               </View>
               {searching ? (
-                <Text style={styles.hint}>Searching…</Text>
+                <VenueListSkeleton count={4} imageWidth={68} imageHeight={76} style={styles.resultsLoading} />
               ) : null}
               {!searching && searchQuery.trim() ? (
-                <ScrollView style={styles.results} keyboardShouldPersistTaps="handled">
-                  {searchResults.length === 0 ? (
-                    <Text style={styles.empty}>No venues found. Try a different search.</Text>
-                  ) : (
-                    searchResults.map((v) => {
-                      const state = Array.isArray(v.state) ? v.state[0] : v.state
-                      const type = Array.isArray(v.venue_type) ? v.venue_type[0] : v.venue_type
-                      return (
-                        <Pressable
-                          key={v.venue_id}
-                          style={styles.resultRow}
-                          onPress={() => handleSelectVenue(v)}
-                        >
-                          {v.primary_photo_url ? (
-                            <Image source={{ uri: v.primary_photo_url }} style={styles.resultImg} />
-                          ) : (
-                            <View style={[styles.resultImg, styles.resultImgPh]} />
-                          )}
-                          <View style={styles.resultInfo}>
-                            <Text style={styles.resultName} numberOfLines={1}>
-                              {v.name || 'Unnamed'}
-                            </Text>
-                            <Text style={styles.resultMeta} numberOfLines={2}>
-                              {[type?.venue_type_name, v.city, state?.state_code].filter(Boolean).join(' · ')}
-                            </Text>
-                          </View>
-                        </Pressable>
-                      )
-                    })
-                  )}
-                </ScrollView>
+                searchResults.length === 0 ? (
+                  // Held back a moment: the results are empty for an instant after the first
+                  // letter is typed, before the search has started, and this should not flash then.
+                  <FadeInView delay={350} rise={0}>
+                    <EmptyState
+                      icon={Search}
+                      message="No venues found. Try a different search."
+                      style={styles.resultsEmpty}
+                    />
+                  </FadeInView>
+                ) : (
+                  <ScrollView
+                    style={styles.results}
+                    contentContainerStyle={[styles.resultsContent, { paddingBottom: insets.bottom + spacing['2xl'] }]}
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                  >
+                    <FadeInView>
+                      {searchResults.map((v) => {
+                        const state = Array.isArray(v.state) ? v.state[0] : v.state
+                        const type = Array.isArray(v.venue_type) ? v.venue_type[0] : v.venue_type
+                        return (
+                          <VenueRow
+                            key={v.venue_id}
+                            name={v.name || 'Unnamed'}
+                            photoUrl={v.primary_photo_url}
+                            tags={[type?.venue_type_name, v.city, state?.state_code]}
+                            size="compact"
+                            onPress={() => handleSelectVenue(v)}
+                          />
+                        )
+                      })}
+                    </FadeInView>
+                  </ScrollView>
+                )
               ) : null}
             </>
           )}
 
           {step === 'compose' && selectedVenue ? (
-            <ScrollView style={styles.composeScroll} keyboardShouldPersistTaps="handled">
-              <VenueReviewComposer
-                key={selectedVenue.venue_id}
-                ref={composerRef}
-                venueId={selectedVenue.venue_id}
-                venueName={selectedVenue.name}
-                venuePhotoUrl={selectedVenue.primary_photo_url}
-                venueNeighborhood={venueNeighborhoodLabel(selectedVenue).toUpperCase() || selectedVenue.city || ''}
-                existingReview={existingReview}
-                currentUserId={user?.id}
-                onSubmit={handleSubmitReview}
-                onCancel={exitWriteReview}
-                embeddedInFlow
-                onSubmittingChange={setComposerSubmitting}
-                onChangePlace={presetVenueId ? undefined : handleBackToSearch}
-                onPostValidityChange={setCanPostReview}
-              />
+            <ScrollView
+              style={styles.composeScroll}
+              contentContainerStyle={{ paddingBottom: insets.bottom + spacing['2xl'] }}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="interactive"
+              showsVerticalScrollIndicator={false}
+            >
+              <FadeInView>
+                <VenueReviewComposer
+                  key={selectedVenue.venue_id}
+                  ref={composerRef}
+                  venueId={selectedVenue.venue_id}
+                  venueName={selectedVenue.name}
+                  venuePhotoUrl={selectedVenue.primary_photo_url}
+                  venueNeighborhood={venueNeighborhoodLabel(selectedVenue).toUpperCase() || selectedVenue.city || ''}
+                  existingReview={existingReview}
+                  currentUserId={user?.id}
+                  onSubmit={handleSubmitReview}
+                  onCancel={exitWriteReview}
+                  embeddedInFlow
+                  onSubmittingChange={setComposerSubmitting}
+                  onChangePlace={presetVenueId ? undefined : handleBackToSearch}
+                  onPostValidityChange={setCanPostReview}
+                />
+              </FadeInView>
             </ScrollView>
           ) : null}
         </View>
@@ -368,196 +392,132 @@ export default function WriteReviewScreen() {
   )
 }
 
+/** The Post button is 36 points tall; this brings its touch area up to 44. */
+const POST_HIT_SLOP = { top: 4, bottom: 4, left: 8, right: 8 }
+
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#ffffff' },
+  safe: { flex: 1, backgroundColor: colors.backgroundCanvas },
   flex: { flex: 1 },
-  presetCenter: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing.lg,
-  },
-  presetError: {
-    fontSize: 16,
-    fontFamily: fontFamilies.inter,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginBottom: spacing.base,
-  },
-  presetBackBtn: {
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.lg,
-  },
-  presetBackText: {
-    fontSize: 16,
-    fontFamily: fontFamilies.interSemiBold,
-    color: colors.browseAccent,
-  },
   header: {
-    position: 'relative',
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 56,
-    paddingLeft: 8,
-    paddingRight: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f4f4f5',
-    backgroundColor: '#ffffff',
+    justifyContent: 'space-between',
+    height: 52,
+    // The 22 pt cross sits in a 44 pt target; this lines its edge up with the page margin.
+    paddingLeft: spacing.xl - 11,
+    paddingRight: spacing.xl,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
+    backgroundColor: colors.backgroundCanvas,
   },
-  /** Side columns keep controls tappable; title is layered full-width so it is not squeezed. */
-  headerSlot: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    zIndex: 1,
-  },
-  headerSlotLeft: {
-    justifyContent: 'flex-start',
-    minWidth: 44,
-  },
-  headerSlotEnd: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    minWidth: 72,
-  },
+  /** The title is layered across the bar, clear of the two controls, so it is centred on the page. */
   headerTitleWrap: {
     position: 'absolute',
-    left: 48,
-    right: 76,
+    left: 96,
+    right: 96,
     top: 0,
     bottom: 0,
     justifyContent: 'center',
     alignItems: 'center',
-    zIndex: 0,
   },
   iconBtn: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 999,
   },
   headerTitle: {
-    fontSize: 20,
-    fontFamily: fontFamilies.interSemiBold,
-    color: '#18181b',
-    lineHeight: 26,
+    fontSize: fontSizes.xs,
+    fontFamily: fontFamilies.interBold,
+    letterSpacing: 1.6,
+    textTransform: 'uppercase',
+    color: colors.textPrimary,
     textAlign: 'center',
   },
+  // Post: a quiet grey block until there is something to post, burgundy when there is, and
+  // burgundy with a spinner while the review is being saved.
   postBtn: {
-    height: 32,
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: 'rgba(212, 212, 216, 0.3)',
+    height: 36,
+    minWidth: 72,
+    paddingHorizontal: spacing.base,
+    backgroundColor: colors.backgroundMuted,
     justifyContent: 'center',
     alignItems: 'center',
-    minWidth: 59,
   },
   postBtnActive: {
     backgroundColor: colors.browseAccent,
   },
+  postBtnBusy: {
+    backgroundColor: colors.browseAccent,
+  },
   postBtnText: {
-    fontSize: 14,
-    fontFamily: fontFamilies.interMedium,
-    fontWeight: '500',
-    color: '#71717b',
+    fontSize: fontSizes.meta,
+    fontFamily: fontFamilies.interBold,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    color: colors.textMuted,
   },
   postBtnTextActive: {
-    color: '#ffffff',
+    color: colors.textOnDark,
   },
   body: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.backgroundCanvas,
   },
   searchBlock: {
-    paddingTop: 24,
-    paddingHorizontal: 20,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f4f4f5',
+    paddingTop: spacing.xl,
+    paddingHorizontal: spacing.xl,
   },
   fieldLabel: {
-    marginBottom: 12,
-    fontSize: 12,
+    marginBottom: spacing.md,
+    fontSize: fontSizes.meta,
+    lineHeight: 14,
     fontFamily: fontFamilies.interSemiBold,
-    fontWeight: '600',
-    letterSpacing: 0.6,
+    letterSpacing: 1.2,
     textTransform: 'uppercase',
-    color: '#71717b',
+    color: colors.textSecondary,
   },
-  inputWrap: {
-    position: 'relative',
+  // The same search line as Browse: an underline that darkens while it has the cursor.
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 46,
+    paddingBottom: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderInput,
+  },
+  searchRowFocused: {
+    borderBottomColor: colors.textPrimary,
+  },
+  searchIconSlot: {
+    width: 18,
+    marginRight: spacing.md,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  searchIcon: {
-    position: 'absolute',
-    left: 12,
-    zIndex: 1,
-  },
-  input: {
-    height: 47,
-    paddingLeft: 40,
-    paddingRight: 16,
-    paddingVertical: 12,
-    fontSize: 14,
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    paddingVertical: 0,
+    fontSize: fontSizes.base,
     fontFamily: fontFamilies.inter,
-    color: '#18181b',
-    backgroundColor: '#fafafa',
-    borderWidth: 1,
-    borderColor: '#bfbfc2',
-    borderRadius: 14,
+    color: colors.textPrimary,
   },
-  hint: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    fontSize: 14,
-    color: '#71717b',
+  resultsLoading: {
+    paddingHorizontal: spacing.xl,
+  },
+  // Sits under the search line rather than in the middle of what is left above the keyboard.
+  resultsEmpty: {
+    flex: 0,
+    paddingTop: spacing['3xl'],
   },
   results: {
     flex: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
   },
-  empty: {
-    textAlign: 'center',
-    padding: 16,
-    fontSize: 14,
-    color: '#71717b',
-  },
-  resultRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 12,
-    marginBottom: 8,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#f4f4f5',
-    backgroundColor: '#ffffff',
-  },
-  resultImg: {
-    width: 48,
-    height: 48,
-    borderRadius: 8,
-  },
-  resultImgPh: {
-    backgroundColor: '#f4f4f5',
-  },
-  resultInfo: { flex: 1, minWidth: 0 },
-  resultName: {
-    fontSize: 15,
-    fontFamily: fontFamilies.interSemiBold,
-    fontWeight: '600',
-    color: '#18181b',
-  },
-  resultMeta: {
-    fontSize: 13,
-    fontFamily: fontFamilies.inter,
-    color: '#71717b',
-    marginTop: 4,
+  resultsContent: {
+    paddingHorizontal: spacing.xl,
   },
   composeScroll: {
     flex: 1,
-    overflow: 'visible',
   },
 })

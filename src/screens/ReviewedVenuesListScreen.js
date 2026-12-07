@@ -4,16 +4,18 @@ import {
   Text,
   StyleSheet,
   FlatList,
-  Pressable,
-  Image,
-  ActivityIndicator,
 } from 'react-native'
 import { useNavigation, useRoute } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ChevronLeft } from 'lucide-react-native'
+import { ChevronLeft, List } from 'lucide-react-native'
 import { getUserReviewedVenuesSorted } from '../services/userTopTen'
 import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 import { colors, fontSizes, fontFamilies, spacing } from '../theme'
+import PressableScale from '../components/ui/PressableScale'
+import VenueRow from '../components/ui/VenueRow'
+import FadeInView from '../components/ui/FadeInView'
+import { VenueListSkeleton } from '../components/ui/Skeleton'
+import { EmptyState } from '../components/ui/StateViews'
 
 export default function ReviewedVenuesListScreen() {
   const navigation = useNavigation()
@@ -49,46 +51,49 @@ export default function ReviewedVenuesListScreen() {
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable style={styles.backBtn} onPress={() => navigation.goBack()} hitSlop={12}>
-          <ChevronLeft size={22} color={colors.textPrimary} strokeWidth={2} />
-          <Text style={styles.backText}>BACK</Text>
-        </Pressable>
-        <Text style={styles.title}>Reviewed venues</Text>
-        <View style={{ width: 72 }} />
+        <View style={styles.headerSide}>
+          <PressableScale
+            style={styles.backBtn}
+            onPress={() => navigation.goBack()}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+          >
+            <ChevronLeft size={22} color={colors.textPrimary} strokeWidth={2} />
+            <Text style={styles.backText}>BACK</Text>
+          </PressableScale>
+        </View>
+        <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
+          Reviewed venues
+        </Text>
+        <View style={styles.headerSide} />
       </View>
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.browseAccent} />
-        </View>
+        <VenueListSkeleton count={7} imageWidth={68} imageHeight={76} style={styles.listPad} />
       ) : (
-        <FlatList
-          data={rows}
-          keyExtractor={(item) => String(item.venue_id)}
-          contentContainerStyle={styles.listContent}
-          ListEmptyComponent={<Text style={styles.empty}>No venues yet.</Text>}
-          renderItem={({ item }) => (
-            <Pressable style={styles.row} onPress={() => openVenue(item.venue_id)}>
-              <View style={styles.thumbWrap}>
-                {item.primary_photo_url ? (
-                  <Image source={{ uri: item.primary_photo_url }} style={styles.thumb} />
-                ) : (
-                  <View style={[styles.thumb, styles.thumbPh]} />
-                )}
-              </View>
-              <View style={styles.textCol}>
-                <Text style={styles.venueName} numberOfLines={1}>
-                  {item.venue_name}
-                </Text>
-                {venueNeighborhoodLabel(item) ? (
-                  <Text style={styles.hood} numberOfLines={1}>
-                    {venueNeighborhoodLabel(item).toUpperCase()}
-                  </Text>
-                ) : null}
-              </View>
-              <Text style={styles.score}>{item.user_score.toFixed(1)}</Text>
-            </Pressable>
-          )}
-        />
+        <FadeInView style={styles.flex}>
+          <FlatList
+            data={rows}
+            keyExtractor={(item) => String(item.venue_id)}
+            contentContainerStyle={[
+              styles.listPad,
+              rows.length === 0 ? styles.listEmpty : null,
+              { paddingBottom: insets.bottom + spacing['2xl'] },
+            ]}
+            showsVerticalScrollIndicator={false}
+            ListEmptyComponent={<EmptyState icon={List} message="No venues yet." />}
+            renderItem={({ item }) => (
+              <VenueRow
+                name={item.venue_name}
+                photoUrl={item.primary_photo_url}
+                rating={item.user_score.toFixed(1)}
+                neighborhood={venueNeighborhoodLabel(item)}
+                size="compact"
+                onPress={() => openVenue(item.venue_id)}
+              />
+            )}
+          />
+        </FadeInView>
       )}
     </View>
   )
@@ -96,41 +101,31 @@ export default function ReviewedVenuesListScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.backgroundCanvas },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  flex: { flex: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  backText: { fontSize: 11, fontFamily: fontFamilies.interBold, letterSpacing: 1 },
-  title: { fontSize: fontSizes.lg, fontFamily: fontFamilies.fraunces, color: colors.textPrimary },
-  listContent: { paddingBottom: spacing['3xl'] },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
+    minHeight: 52,
     paddingHorizontal: spacing.xl,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderLight,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderInput,
   },
-  thumbWrap: {},
-  thumb: {
-    width: 56,
-    height: 56,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: colors.border,
+  // Equal space either side keeps the title in the middle whatever the back button's width.
+  headerSide: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+  // The chevron's own margin is pulled back so its stroke sits on the screen's side padding.
+  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, marginLeft: -6 },
+  backText: {
+    fontSize: fontSizes.xs,
+    fontFamily: fontFamilies.interBold,
+    letterSpacing: 1.2,
+    color: colors.textPrimary,
   },
-  thumbPh: { backgroundColor: colors.surface },
-  textCol: { flex: 1, minWidth: 0 },
-  venueName: { fontSize: fontSizes.md, fontFamily: fontFamilies.fraunces, color: colors.textPrimary },
-  hood: { fontSize: 10, fontFamily: fontFamilies.interBold, color: colors.textTag, marginTop: 2 },
-  score: { fontSize: fontSizes.md, fontFamily: fontFamilies.fraunces, color: colors.textPrimary },
-  empty: { textAlign: 'center', color: colors.textSecondary, marginTop: spacing.xl, paddingHorizontal: spacing.xl },
+  title: {
+    fontSize: fontSizes.lg,
+    lineHeight: 24,
+    fontFamily: fontFamilies.frauncesSemiBold,
+    color: colors.textPrimary,
+  },
+  listPad: { paddingHorizontal: spacing.xl },
+  listEmpty: { flexGrow: 1 },
 })

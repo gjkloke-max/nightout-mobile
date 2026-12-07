@@ -1,16 +1,12 @@
-import { View, Text, Pressable, Platform, StyleSheet, Share } from 'react-native'
+import { View, Text, StyleSheet, Share } from 'react-native'
 import { Heart, Share2 } from 'lucide-react-native'
-import {
-  colors,
-  fontSizes,
-  iconSizes,
-  fontFamilies,
-  spacing,
-  androidRipple,
-  pressOpacity,
-  hitSlop,
-} from '../theme'
+import { colors, fontSizes, iconSizes, fontFamilies, spacing, hitSlop } from '../theme'
 import { buildListShareMessage } from '../utils/listShare'
+import PressableScale from './ui/PressableScale'
+import { SkeletonBlock } from './ui/Skeleton'
+
+/** Lines the row up under the list's name: the list thumbnail (56) plus the gap beside it. */
+const TEXT_INSET = 56 + spacing.md
 
 /** Like + share for list rows on friend profile (matches web ProfileListEngagementRow). */
 export default function ProfileListEngagementRow({
@@ -36,40 +32,45 @@ export default function ProfileListEngagementRow({
   }
 
   if (loading) {
+    // Holds the row's height, so the list does not jump when the count arrives.
     return (
-      <Text style={styles.loading} accessibilityLabel="Loading">
-        …
-      </Text>
+      <View style={styles.row} accessibilityRole="progressbar" accessibilityLabel="Loading">
+        <SkeletonBlock style={styles.loadingBlock} />
+      </View>
     )
   }
 
   return (
     <View style={styles.row}>
-      <Pressable
-        style={({ pressed }) => [styles.actionBtn, pressed && { opacity: pressOpacity.default }]}
+      <PressableScale
+        style={styles.actionBtn}
         onPress={onLike}
         disabled={!currentUserId || likeDisabled}
+        haptic="selection"
         hitSlop={hitSlop.sm}
-        android_ripple={Platform.OS === 'android' ? androidRipple.light : undefined}
+        accessibilityRole="button"
         accessibilityLabel={liked ? 'Unlike' : 'Like'}
+        accessibilityValue={{ text: String(likeCount ?? 0) }}
+        accessibilityState={{ disabled: !currentUserId || !!likeDisabled, selected: !!liked }}
       >
         <Heart
           size={iconSizes.card}
-          color={liked ? colors.browseAccent : colors.textMuted}
+          color={liked ? colors.browseAccent : colors.textSecondary}
           fill={liked ? colors.browseAccent : 'transparent'}
           strokeWidth={2}
         />
-        <Text style={styles.actionText}>{likeCount}</Text>
-      </Pressable>
-      <Pressable
-        style={({ pressed }) => [styles.actionBtn, pressed && { opacity: pressOpacity.default }]}
+        <Text style={[styles.actionText, liked ? styles.actionTextActive : null]}>{likeCount}</Text>
+      </PressableScale>
+      <PressableScale
+        style={styles.actionBtn}
         onPress={handleShare}
+        haptic="tap"
         hitSlop={hitSlop.sm}
-        android_ripple={Platform.OS === 'android' ? androidRipple.light : undefined}
+        accessibilityRole="button"
         accessibilityLabel="Share list"
       >
-        <Share2 size={iconSizes.card} color={colors.textMuted} strokeWidth={2} />
-      </Pressable>
+        <Share2 size={iconSizes.card} color={colors.textSecondary} strokeWidth={2} />
+      </PressableScale>
     </View>
   )
 }
@@ -79,24 +80,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.lg,
-    paddingTop: spacing.sm,
-    paddingLeft: 56,
+    minHeight: 44,
+    paddingLeft: TEXT_INSET,
   },
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
-    minHeight: 36,
+    gap: 6,
+    minHeight: 44,
+    minWidth: 44,
   },
   actionText: {
     fontSize: fontSizes.sm,
     fontFamily: fontFamilies.interMedium,
     color: colors.textSecondary,
+    lineHeight: 20,
   },
-  loading: {
-    fontSize: fontSizes.sm,
-    color: colors.textMuted,
-    paddingLeft: 56,
-    paddingTop: spacing.sm,
+  actionTextActive: {
+    color: colors.browseAccent,
+  },
+  loadingBlock: {
+    width: 72,
+    height: 12,
   },
 })

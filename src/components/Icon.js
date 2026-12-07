@@ -2,8 +2,11 @@
  * Shared Icon component — Lucide React Native.
  * Provides consistent sizing, color, and stroke across the app.
  *
+ * Colour: an icon is drawn in the text colour unless it is given one. For an icon that carries the
+ * accent (a saved heart, a selected state) pass the burgundy `colors.browseAccent`.
+ *
  * Usage:
- *   <Icon name="Heart" size="card" color={colors.accent} />
+ *   <Icon name="Heart" size="card" color={colors.browseAccent} />
  *   <Icon name="MapPin" size="inline" />
  */
 import React from 'react'
