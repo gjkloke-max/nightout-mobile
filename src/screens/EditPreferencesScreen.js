@@ -15,6 +15,8 @@ import PressableScale from '../components/ui/PressableScale'
 import FadeInView from '../components/ui/FadeInView'
 import { EmptyState, ErrorNotice, LoadingState } from '../components/ui/StateViews'
 import { haptics } from '../utils/haptics'
+import ForYouMeter from '../components/preferences/ForYouMeter'
+import { FOR_YOU_MIN_PREFERENCES } from '../utils/forYouUnlock'
 
 /**
  * Same per-category caps as web `GroupedPreferences.jsx` (slug → max selections).
@@ -151,8 +153,12 @@ export default function EditPreferencesScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <Text style={styles.intro}>
-          Express your taste — select what you love. Tap Save preferences when you are done.
+          Select what you love, then tap Save preferences. {FOR_YOU_MIN_PREFERENCES} or more unlocks For You in
+          Browse.
         </Text>
+        {categories.length === 0 || preferences.length === 0 ? null : (
+          <ForYouMeter count={selectedIds.length} style={styles.meter} />
+        )}
 
         {categories.length === 0 || preferences.length === 0 ? (
           <EmptyState message="No preferences available." />
@@ -260,6 +266,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     marginBottom: spacing.lg,
   },
+  meter: { marginBottom: spacing.xl },
   // One category: a rule, its name, its choices. No box around it.
   section: {
     paddingTop: spacing.lg,

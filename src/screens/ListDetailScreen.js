@@ -10,7 +10,7 @@ import {
   getLikedListIds,
   toggleListLike,
 } from '../services/listLikes'
-import { deriveBrowseTagPair } from '../utils/browseVenueTags'
+import { venueCardTags } from '../utils/browseVenueTags'
 import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 import AddVenuesToListModal from '../components/AddVenuesToListModal'
 import SavePlacesToListModal from '../components/SavePlacesToListModal'
@@ -355,7 +355,7 @@ export default function ListDetailScreen() {
             items.map((item, index) => {
               const v = item.venue
               if (!v) return null
-              const tags = deriveBrowseTagPair(v)
+              const tags = venueCardTags(v)
               const rating = v.rating10 != null && v.rating10 !== '' ? Number(v.rating10).toFixed(1) : null
               const neighborhood = venueNeighborhoodLabel(v) || (v.city || '').trim()
               const removing = removingId === item.list_item_id
@@ -368,7 +368,7 @@ export default function ListDetailScreen() {
                   photoUrl={v.primary_photo_url}
                   rating={rating}
                   neighborhood={neighborhood}
-                  tags={[tags.primary, tags.secondary]}
+                  tags={tags}
                   onPress={() => handleVenuePress(v)}
                   footer={
                     isOwner ? (

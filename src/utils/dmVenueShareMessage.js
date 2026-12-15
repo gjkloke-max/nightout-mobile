@@ -1,4 +1,4 @@
-import { deriveBrowseTagPair } from './browseVenueTags'
+import { venueCardTags } from './browseVenueTags'
 import { venueNeighborhoodLabel } from './venueNeighborhood'
 
 /** Stored as first line of dm_messages.body — must match web `NightOut` */
@@ -11,8 +11,7 @@ function venueThumbUrl(venue) {
 
 export function buildVenueShareSnapshot(venue) {
   if (!venue?.venue_id) return null
-  const { primary: typeTag, secondary: vibeTag } = deriveBrowseTagPair(venue)
-  const tags = [typeTag, vibeTag].filter(Boolean).map((t) => String(t))
+  const tags = venueCardTags(venue).filter(Boolean).map((t) => String(t))
   return {
     v: 1,
     venueId: venue.venue_id,

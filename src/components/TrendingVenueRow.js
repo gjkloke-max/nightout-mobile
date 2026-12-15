@@ -1,5 +1,5 @@
 import VenueRow from './ui/VenueRow'
-import { deriveBrowseTagPair } from '../utils/browseVenueTags'
+import { venueCardTags } from '../utils/browseVenueTags'
 import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 
 function formatRating10(venue) {
@@ -10,17 +10,16 @@ function formatRating10(venue) {
 
 /**
  * A saved place on the profile: the same row as the Browse lists (photo, name, rating,
- * neighbourhood, two tags), drawn by the shared VenueRow.
+ * neighbourhood, its tags), drawn by the shared VenueRow.
  */
 export default function TrendingVenueRow({ venue, onPress }) {
-  const { primary: tagPrimary, secondary: tagSecondary } = deriveBrowseTagPair(venue || {})
   return (
     <VenueRow
       name={venue?.name}
       photoUrl={venue?.primary_photo_url}
       rating={formatRating10(venue)}
       neighborhood={venueNeighborhoodLabel(venue)}
-      tags={[tagPrimary, tagSecondary]}
+      tags={venueCardTags(venue || {})}
       size="standard"
       onPress={onPress}
     />

@@ -42,6 +42,7 @@ function mergeVenueDetails(apiRows, supabaseVenues) {
       venue_type: details.venue_type,
       city: details.city,
       cuisine_type: details.cuisine_type ?? null,
+      card_tags: details.card_tags ?? r.card_tags ?? null,
       compact_summary: details.compact_summary ?? null,
       review_summary: details.review_summary ?? null,
       editorial_summary: details.editorial_summary ?? null,

@@ -80,6 +80,7 @@ export default function VenueActionBar({
   isFavorited,
   togglingFavorite,
   hasUserReview,
+  actionsRef,
 }) {
   const fullAddress = formatFullAddress(venue)
   const website = venue?.website ? cleanUrl(venue.website) : null
@@ -117,7 +118,8 @@ export default function VenueActionBar({
   return (
     <View style={styles.container}>
       {user?.id ? (
-        <>
+        // The four actions as one block, so the tour of the app can point at them (src/tour).
+        <View ref={actionsRef} collapsable={false}>
           <View style={styles.primaryRow}>
             <PressableScale
               style={styles.btnSave}
@@ -170,7 +172,7 @@ export default function VenueActionBar({
               <Text style={styles.btnMutedText}>Send</Text>
             </PressableScale>
           </View>
-        </>
+        </View>
       ) : (
         <Text style={styles.hint}>Sign in to save venues, add to lists, review, and send to friends.</Text>
       )}

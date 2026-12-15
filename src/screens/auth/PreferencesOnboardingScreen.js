@@ -25,6 +25,9 @@ import PressableScale from '../../components/ui/PressableScale'
 import FadeInView from '../../components/ui/FadeInView'
 import { EmptyState, ErrorNotice, LoadingState } from '../../components/ui/StateViews'
 import { haptics } from '../../utils/haptics'
+import { markTourPending } from '../../tour/tourStorage'
+import ForYouMeter from '../../components/preferences/ForYouMeter'
+import { FOR_YOU_MIN_PREFERENCES, forYouUnlock } from '../../utils/forYouUnlock'
 
 /**
  * Same per-category caps and UI language as `EditPreferencesScreen` (all categories, same chips/fonts).
@@ -108,6 +111,8 @@ export default function PreferencesOnboardingScreen({ navigation }) {
         const res = await saveUserPreferences(user.id, selectedIds)
         if (!res.success) throw new Error(res.error || 'Save failed')
       }
+      // The tour of the app opens once the main screens appear (src/tour).
+      await markTourPending(user.id)
       const done = await completeOnboarding(user.id)
       if (!done.success) throw new Error(done.error || 'Could not finish onboarding')
       haptics.success()
@@ -149,6 +154,10 @@ export default function PreferencesOnboardingScreen({ navigation }) {
   }
 
   const nothingToChoose = categories.length === 0
+  const { chosen, unlocked } = forYouUnlock(selectedIds.length)
+  // With nothing picked the way forward is to skip; once something is picked it is saved.
+  const skipping = chosen === 0
+  const forwardLabel = skipping ? 'Skip for now' : unlocked ? 'Get Started' : 'Continue'
 
   return (
     <View style={styles.flex}>
@@ -160,22 +169,12 @@ export default function PreferencesOnboardingScreen({ navigation }) {
         showsVerticalScrollIndicator
       >
         <Text style={onboardingHeaderStyles.title} accessibilityRole="header">
-          Your Preferences
+          Your Taste
         </Text>
         <Text style={[onboardingHeaderStyles.sub, styles.sub]}>
-          Favorite cuisines, atmosphere, and dietary needs — the more preferences you select, the better your
-          recommendations will be.
+          Pick {FOR_YOU_MIN_PREFERENCES} or more things you love and Brio builds For You: places chosen around
+          your taste, near you. In a hurry? Skip this and finish any time in Settings.
         </Text>
-
-        <PressableScale
-          style={[authFormStyles.link, styles.skip]}
-          dimTo={0.6}
-          onPress={() => finish(true)}
-          disabled={saving}
-          accessibilityRole="button"
-        >
-          <Text style={authFormStyles.linkText}>Skip for now</Text>
-        </PressableScale>
 
         {categories.length === 0 || preferences.length === 0 ? (
           <EmptyState message="No preferences available." />
@@ -238,20 +237,22 @@ export default function PreferencesOnboardingScreen({ navigation }) {
       <View style={[styles.footer, { paddingBottom: insets.bottom + authSpacing.md }]}>
         <View style={styles.footerInner}>
           <ErrorNotice message={err} style={styles.footerNotice} />
+          {nothingToChoose ? null : <ForYouMeter count={chosen} style={styles.meter} />}
         </View>
-        <View style={[styles.footerInner, nothingToChoose && !saving ? authFormStyles.primaryBtnOff : null]}>
+        {/* Never blocked: with nothing picked this skips, otherwise it saves what is picked. */}
+        <View style={styles.footerInner}>
           <PressableScale
-            style={authFormStyles.primaryBtn}
-            onPress={() => finish(false)}
-            disabled={saving || nothingToChoose}
+            style={[authFormStyles.primaryBtn, skipping && styles.skipBtn]}
+            onPress={() => finish(skipping)}
+            disabled={saving}
             accessibilityRole="button"
-            accessibilityLabel="Get Started"
-            accessibilityState={{ disabled: saving || nothingToChoose, busy: saving }}
+            accessibilityLabel={forwardLabel}
+            accessibilityState={{ disabled: saving, busy: saving }}
           >
             {saving ? (
-              <ActivityIndicator color={authColors.onAccent} />
+              <ActivityIndicator color={skipping ? authColors.textPrimary : authColors.onAccent} />
             ) : (
-              <Text style={authFormStyles.primaryBtnText}>Get Started</Text>
+              <Text style={[authFormStyles.primaryBtnText, skipping && styles.skipBtnText]}>{forwardLabel}</Text>
             )}
           </PressableScale>
         </View>
@@ -270,8 +271,11 @@ const styles = StyleSheet.create({
   contentGrow: { flexGrow: 1 },
   // The button below has its own safe-area padding; the list only needs air above it.
   contentBottom: { paddingBottom: authSpacing.lg },
-  sub: { marginBottom: authSpacing.sm },
-  skip: { alignSelf: 'flex-start', marginBottom: authSpacing.sm },
+  sub: { marginBottom: authSpacing.lg },
+  meter: { marginBottom: authSpacing.md },
+  // Skipping is a real choice, drawn as an outlined button so picking something reads as the main one.
+  skipBtn: { backgroundColor: 'transparent', borderWidth: 1, borderColor: authColors.textPrimary },
+  skipBtnText: { color: authColors.textPrimary },
   // One category: a rule, its name, its choices. No box around it.
   section: {
     paddingTop: spacing.lg,

@@ -1,5 +1,6 @@
 import { supabase, getSignedInUser } from '../lib/supabase'
 import { VENUE_MICRO_NEIGHBORHOOD_SELECT } from './venueNeighborhood'
+import { withCardTags } from './venueCardTags'
 
 export const SUGGESTED_LIST_NAMES = [
   'Cozy Cafes',
@@ -145,24 +146,26 @@ export async function getListWithItems(listId) {
     }
   }
 
-  const { data: venues, error: venuesError } = await supabase
-    .from('venue')
-    .select(`
-      venue_id,
-      name,
-      city,
-      neighborhood_name,
-      ${VENUE_MICRO_NEIGHBORHOOD_SELECT},
-      primary_photo_url,
-      rating10,
-      compact_summary,
-      review_summary,
-      editorial_summary,
-      cuisine_type,
-      venue_type(venue_type_name),
-      state(state_code)
-    `)
-    .in('venue_id', venueIds)
+  const { data: venues, error: venuesError } = await withCardTags((cardTags) =>
+    supabase
+      .from('venue')
+      .select(`
+        venue_id,
+        name,
+        city,
+        neighborhood_name,
+        ${VENUE_MICRO_NEIGHBORHOOD_SELECT},
+        primary_photo_url,
+        rating10,
+        compact_summary,
+        review_summary,
+        editorial_summary,
+        cuisine_type${cardTags},
+        venue_type(venue_type_name),
+        state(state_code)
+      `)
+      .in('venue_id', venueIds),
+  )
 
   if (venuesError) return { data: null, error: venuesError }
 

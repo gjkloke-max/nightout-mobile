@@ -4,6 +4,7 @@
 
 import { supabase } from './supabase'
 import { VENUE_MICRO_NEIGHBORHOOD_SELECT, venueMicroNeighborhoodName } from '../utils/venueNeighborhood'
+import { withCardTags } from '../utils/venueCardTags'
 
 /**
  * get_venues_page returns venues without their micro neighborhood, so look those up for the page of
@@ -26,21 +27,23 @@ export async function searchVenuesByName(query, limit = 20) {
 
   const q = (query || '').trim()
   if (!q) {
-    const { data, error } = await supabase
-      .from('venue')
-      .select(`
-        venue_id,
-        name,
-        city,
-        primary_photo_url,
-        neighborhood_name,
-        ${VENUE_MICRO_NEIGHBORHOOD_SELECT},
-        rating10,
-        venue_type(venue_type_name),
-        state(state_code)
-      `)
-      .order('rating_count', { ascending: false, nullsFirst: false })
-      .limit(limit)
+    const { data, error } = await withCardTags((cardTags) =>
+      supabase
+        .from('venue')
+        .select(`
+          venue_id,
+          name,
+          city,
+          primary_photo_url,
+          neighborhood_name,
+          ${VENUE_MICRO_NEIGHBORHOOD_SELECT},
+          rating10${cardTags},
+          venue_type(venue_type_name),
+          state(state_code)
+        `)
+        .order('rating_count', { ascending: false, nullsFirst: false })
+        .limit(limit),
+    )
     return { data: data || [], error }
   }
 
@@ -82,26 +85,28 @@ export async function fetchVenueById(venueId) {
 export async function fetchVenuesByIds(venueIds) {
   if (!supabase || !venueIds?.length) return { data: [], error: null }
   const ids = [...new Set(venueIds)].slice(0, 50)
-  const { data, error } = await supabase
-    .from('venue')
-    .select(`
-      venue_id,
-      name,
-      city,
-      primary_photo_url,
-      neighborhood_name,
-      ${VENUE_MICRO_NEIGHBORHOOD_SELECT},
-      rating10,
-      latitude,
-      longitude,
-      cuisine_type,
-      compact_summary,
-      review_summary,
-      editorial_summary,
-      trending_rank,
-      venue_type(venue_type_name),
-      state(state_code)
-    `)
-    .in('venue_id', ids)
+  const { data, error } = await withCardTags((cardTags) =>
+    supabase
+      .from('venue')
+      .select(`
+        venue_id,
+        name,
+        city,
+        primary_photo_url,
+        neighborhood_name,
+        ${VENUE_MICRO_NEIGHBORHOOD_SELECT},
+        rating10,
+        latitude,
+        longitude,
+        cuisine_type,
+        compact_summary,
+        review_summary,
+        editorial_summary,
+        trending_rank${cardTags},
+        venue_type(venue_type_name),
+        state(state_code)
+      `)
+      .in('venue_id', ids),
+  )
   return { data: data || [], error }
 }

@@ -20,11 +20,15 @@ import { getTrendingVenues, getNewVenues } from '../services/trendingVenues'
 import { getBrowseForYouVenues } from '../services/browseForYou'
 import { getPublishedTopListSections } from '../services/adminTopLists'
 import { getUserHomeLocation } from '../services/userHomeLocation'
+import { grantedDeviceLocation } from '../services/deviceLocation'
+import ForYouMeter from '../components/preferences/ForYouMeter'
+import { FOR_YOU_MIN_PREFERENCES, countSavedPreferences, forYouUnlock } from '../utils/forYouUnlock'
 import { loadUserPreferencesForSearch } from '../services/userPreferencesForSearch'
 import { useAuth } from '../contexts/AuthContext'
+import { useTour, useTourStepId, useTourTarget } from '../tour/TourContext'
 import BrowseVenueMapView from '../components/browse/BrowseVenueMapView'
 import TrendingBadge from '../components/TrendingBadge'
-import { deriveBrowseTagPair } from '../utils/browseVenueTags'
+import { venueCardTags } from '../utils/browseVenueTags'
 import { isVenueInTrendingPool } from '../utils/venueTrending'
 import { venueMicroNeighborhoodName, venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 import VenueRow from '../components/ui/VenueRow'
@@ -78,6 +82,7 @@ function mergeVenueDetails(apiRows, supabaseVenues) {
       state: details.state,
       city: details.city,
       cuisine_type: details.cuisine_type ?? null,
+      card_tags: details.card_tags ?? r.card_tags ?? null,
       compact_summary: details.compact_summary ?? null,
       review_summary: details.review_summary ?? null,
       editorial_summary: details.editorial_summary ?? null,
@@ -157,20 +162,6 @@ function samePreferences(a, b) {
   }
 }
 
-/** The device location, only when location access is already allowed — searching never prompts. */
-async function grantedDeviceLocation() {
-  try {
-    const { status } = await Location.getForegroundPermissionsAsync()
-    if (status !== 'granted') return null
-    const pos =
-      (await Location.getLastKnownPositionAsync({ maxAge: 5 * 60 * 1000 })) ||
-      (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low }))
-    return pos?.coords ? { lat: pos.coords.latitude, lng: pos.coords.longitude } : null
-  } catch {
-    return null
-  }
-}
-
 export default function BrowseScreen() {
   const navigation = useNavigation()
   const { user } = useAuth()
@@ -207,7 +198,9 @@ export default function BrowseScreen() {
   const [browseHomeNeighborhoodName, setBrowseHomeNeighborhoodName] = useState(null)
   const [forYouUserPreferences, setForYouUserPreferences] = useState(null)
   const [forYouPrefsReady, setForYouPrefsReady] = useState(false)
-  const forYouLocked = forYouPrefsReady && !forYouUserPreferences
+  // For You opens at five saved preferences (utils/forYouUnlock.js).
+  const forYouSavedCount = countSavedPreferences(forYouUserPreferences)
+  const forYouLocked = forYouPrefsReady && !forYouUnlock(forYouSavedCount).unlocked
   /** Trending / For You: list vs map (same datasets; reuses Smart Search map behavior) */
   const [browseViewMode, setBrowseViewMode] = useState('list')
   const [selectedBrowseVenue, setSelectedBrowseVenue] = useState(null)
@@ -328,7 +321,7 @@ export default function BrowseScreen() {
   )
 
   const loadForYou = useCallback(async () => {
-    if (!forYouUserPreferences) {
+    if (!forYouUserPreferences || !forYouUnlock(countSavedPreferences(forYouUserPreferences)).unlocked) {
       setForYouItems([])
       setForYouError(null)
       setForYouLoading(false)
@@ -427,6 +420,7 @@ export default function BrowseScreen() {
               ...v,
               micro_neighborhood_name: venueMicroNeighborhoodName(d) ?? venueMicroNeighborhoodName(v),
               trending_rank: d?.trending_rank ?? v.trending_rank ?? null,
+              card_tags: d?.card_tags ?? v.card_tags ?? null,
               latitude: pickCoord(d?.latitude, v.latitude),
               longitude: pickCoord(d?.longitude, v.longitude),
             }
@@ -486,10 +480,7 @@ export default function BrowseScreen() {
     setActiveTrendingList('hot')
   }
 
-  const venueTags = (venue) => {
-    const { primary, secondary } = deriveBrowseTagPair(venue)
-    return [primary, secondary]
-  }
+  const venueTags = (venue) => venueCardTags(venue)
 
   const renderVenueCard = (venue, options = {}) => (
     <VenueRow
@@ -504,7 +495,14 @@ export default function BrowseScreen() {
     />
   )
 
-  const renderTrendingItem = ({ item }) => renderVenueCard(item.venue)
+  const renderTrendingItem = ({ item, index }) =>
+    index === 0 ? (
+      <View ref={tourFirstVenueTarget} collapsable={false}>
+        {renderVenueCard(item.venue)}
+      </View>
+    ) : (
+      renderVenueCard(item.venue)
+    )
 
   const renderSearchVenue = ({ item: venue }) => (
     <VenueRow
@@ -536,6 +534,21 @@ export default function BrowseScreen() {
   }, [mainTab, activeTrendingList, trendingItems, newVenueItems, forYouItems])
 
   const activeTrendingItems = activeTrendingList === 'hot' ? trendingItems : newVenueItems
+
+  // The tour of the app (src/tour): it points at What's Hot / What's New, then at the first place.
+  const tour = useTour()
+  const tourStepId = useTourStepId()
+  const tourTrendingTarget = useTourTarget('browse:trending')
+  const tourFirstVenueTarget = useTourTarget('browse:firstVenue')
+  useEffect(() => {
+    // Back to how Browse opens: Trending, What's Hot, as a list.
+    if (tourStepId === 'browse') onTabPress('trending')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tourStepId])
+  const firstTrendingVenueId = activeTrendingItems[0]?.venue?.venue_id ?? null
+  useEffect(() => {
+    tour.set('firstVenueId', firstTrendingVenueId)
+  }, [tour, firstTrendingVenueId])
   const activeTrendingLoading = activeTrendingList === 'hot' ? trendingLoading : newVenueLoading
   const activeTrendingError = activeTrendingList === 'hot' ? trendingError : newVenueError
   const activeTrendingRefreshing = activeTrendingList === 'hot' ? trendingRefreshing : newVenueRefreshing
@@ -803,7 +816,7 @@ export default function BrowseScreen() {
 
           {mainTab === 'trending' && (
             <View style={styles.browseTabBody}>
-              <View style={styles.trendingToggle}>
+              <View style={styles.trendingToggle} ref={tourTrendingTarget} collapsable={false}>
                 <PressableScale
                   style={styles.trendingToggleBtn}
                   onPress={() => {
@@ -947,12 +960,17 @@ export default function BrowseScreen() {
               <View style={styles.lockedIcon}>
                 <Lock size={20} color={colors.textSecondary} strokeWidth={1.5} />
               </View>
-              <Text style={styles.lockedTitle}>For You is locked</Text>
-              <Text style={styles.lockedText}>
-                {user?.id
-                  ? 'Select your food, vibe, and dietary preferences to unlock personalized recommendations near your home.'
-                  : 'Sign in and select your preferences to unlock personalized recommendations.'}
+              <Text style={styles.lockedTitle}>
+                {forYouSavedCount > 0 ? 'Almost there' : 'Make For You yours'}
               </Text>
+              <Text style={styles.lockedText}>
+                {!user?.id
+                  ? 'Sign in and select your preferences to unlock personalized recommendations.'
+                  : forYouSavedCount > 0
+                    ? `Add ${forYouUnlock(forYouSavedCount).remaining} more to your preferences and this tab fills with places chosen around your taste, near your home.`
+                    : `Pick ${FOR_YOU_MIN_PREFERENCES} or more things you love (cuisines, drinks, the kind of night) and this tab fills with places chosen around them, near your home.`}
+              </Text>
+              {user?.id ? <ForYouMeter count={forYouSavedCount} align="center" style={styles.lockedMeter} /> : null}
               {user?.id ? (
                 <PressableScale
                   haptic="tap"
@@ -967,7 +985,7 @@ export default function BrowseScreen() {
                     navigation.navigate('Profile', { screen: 'EditPreferences', initial: false })
                   }}
                 >
-                  <Text style={styles.lockedCtaText}>Set preferences</Text>
+                  <Text style={styles.lockedCtaText}>{forYouSavedCount > 0 ? 'Add preferences' : 'Choose preferences'}</Text>
                 </PressableScale>
               ) : null}
             </FadeInView>
@@ -1358,6 +1376,7 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     textAlign: 'center',
   },
+  lockedMeter: { width: 220, marginTop: spacing.lg },
   lockedCta: {
     marginTop: spacing.lg,
     minHeight: 44,

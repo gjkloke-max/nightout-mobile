@@ -2,7 +2,7 @@ import { View, Text, StyleSheet } from 'react-native'
 import { MapPin } from 'lucide-react-native'
 import { colors, fontFamilies, spacing } from '../../theme'
 import { truncateToWords, formatPriceLevel } from '../../utils/venueProfileUtils'
-import { deriveBrowseTagPair } from '../../utils/browseVenueTags'
+import { venueCardTags } from '../../utils/browseVenueTags'
 import { venueNeighborhoodLabel } from '../../utils/venueNeighborhood'
 import RatingBadge from '../ui/RatingBadge'
 
@@ -14,13 +14,14 @@ export default function VenueHeader({ venue }) {
     55
   )
   const priceLabel = formatPriceLevel(venue?.price_level)
-  const { primary: typeTag, secondary: vibeTag } = deriveBrowseTagPair(venue)
+  const cardTags = venueCardTags(venue)
 
   const segments = []
   if (neighborhood) segments.push({ key: 'hood', kind: 'hood', text: neighborhood.toUpperCase() })
   if (priceLabel) segments.push({ key: 'price', kind: 'price', text: priceLabel })
-  if (typeTag) segments.push({ key: 'type', kind: 'tag', text: String(typeTag).toUpperCase() })
-  if (vibeTag) segments.push({ key: 'vibe', kind: 'tag', text: String(vibeTag).toUpperCase() })
+  cardTags.forEach((tag, i) => {
+    segments.push({ key: `tag-${i}`, kind: 'tag', text: String(tag).toUpperCase() })
+  })
 
   return (
     <View style={styles.container}>

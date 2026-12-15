@@ -4,7 +4,7 @@ import { useRoute, useNavigation } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronLeft, Share2 } from 'lucide-react-native'
 import { getPublishedTopListWithVenues } from '../services/adminTopLists'
-import { deriveBrowseTagPair } from '../utils/browseVenueTags'
+import { venueCardTags } from '../utils/browseVenueTags'
 import { venueNeighborhoodLabel } from '../utils/venueNeighborhood'
 import { shareTopList } from '../utils/listShare'
 import { colors, fontFamilies, fontSizes, spacing } from '../theme'
@@ -165,7 +165,7 @@ export default function TopListDetailScreen() {
             <EmptyState title="No places yet." style={styles.emptyPlaces} />
           ) : (
             venues.map((v, index) => {
-              const tags = deriveBrowseTagPair(v)
+              const tags = venueCardTags(v)
               const rating = v.rating10 != null && v.rating10 !== '' ? Number(v.rating10).toFixed(1) : null
               const neighborhood = venueNeighborhoodLabel(v) || (v.city || '').trim()
               return (
@@ -177,7 +177,7 @@ export default function TopListDetailScreen() {
                   photoUrl={v.primary_photo_url}
                   rating={rating}
                   neighborhood={neighborhood}
-                  tags={[tags.primary, tags.secondary]}
+                  tags={tags}
                   onPress={() => handleVenuePress(v)}
                 />
               )

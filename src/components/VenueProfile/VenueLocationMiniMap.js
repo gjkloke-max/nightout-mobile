@@ -3,6 +3,7 @@ import { View, StyleSheet } from 'react-native'
 import MapView, { Marker } from 'react-native-maps'
 import * as Location from 'expo-location'
 import { colors, spacing } from '../../theme'
+import { useTourStepId } from '../../tour/TourContext'
 
 /** ~street-level preview; matches web VenueLocationMiniMap intent */
 const LAT_DELTA = 0.008
@@ -16,6 +17,7 @@ const LNG_DELTA = 0.008
  */
 export default function VenueLocationMiniMap({ lat, lng, venueId }) {
   const [showsUserLocation, setShowsUserLocation] = useState(false)
+  const touring = useTourStepId() != null
 
   useEffect(() => {
     let cancelled = false
@@ -29,6 +31,8 @@ export default function VenueLocationMiniMap({ lat, lng, venueId }) {
         if (existing !== 'undetermined') {
           return
         }
+        // Not in the middle of the tour of the app: the question waits for the next place opened.
+        if (touring) return
         const { status } = await Location.requestForegroundPermissionsAsync()
         if (!cancelled && status === 'granted') setShowsUserLocation(true)
       } catch {
@@ -38,7 +42,7 @@ export default function VenueLocationMiniMap({ lat, lng, venueId }) {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [touring])
 
   const region = {
     latitude: lat,

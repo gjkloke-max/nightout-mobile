@@ -10,6 +10,7 @@ import {
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAuth } from '../contexts/AuthContext'
+import { useTourStepId, useTourTarget } from '../tour/TourContext'
 import { supabase } from '../lib/supabase'
 import { PUBLIC_PROFILE_COLUMNS } from '../services/myProfile'
 import { getUserFavorites } from '../utils/favorites'
@@ -114,6 +115,17 @@ export default function ProfileScreen() {
   const scrollYTracked = useRef(0)
   const tabChangeScrollLockRef = useRef(null)
   const [tabsLayoutY, setTabsLayoutY] = useState(0)
+
+  // The tour of the app (src/tour) points at the Lists and Saved tabs, and opens each as it does.
+  const tourStepId = useTourStepId()
+  const tourTabsTarget = useTourTarget('profile:tabs')
+  useEffect(() => {
+    const tab = tourStepId === 'profile-lists' ? 'lists' : tourStepId === 'profile-saved' ? 'saved' : null
+    if (!tab) return
+    setActiveTab(tab)
+    // The tabs near the top, so the lists or saved places under them are in view.
+    scrollRef.current?.scrollTo({ y: Math.max(0, tabsLayoutY - 24), animated: false })
+  }, [tourStepId, tabsLayoutY])
   const [photoViewerVisible, setPhotoViewerVisible] = useState(false)
   const [avatarBusy, setAvatarBusy] = useState(false)
 
@@ -441,6 +453,8 @@ export default function ProfileScreen() {
       </View>
 
       <View
+        ref={tourTabsTarget}
+        collapsable={false}
         style={styles.tabBar}
         onLayout={(e) => setTabsLayoutY(e.nativeEvent.layout.y)}
         accessibilityRole="tablist"

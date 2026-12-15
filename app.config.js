@@ -142,7 +142,7 @@ module.exports = {
         'expo-location',
         {
           locationWhenInUsePermission:
-            'Brio uses your location to show where you are on the map next to venue results.',
+            'Brio uses your location to show where you are on the map and to find places near you.',
         },
       ],
       ...(googleIosUrlScheme

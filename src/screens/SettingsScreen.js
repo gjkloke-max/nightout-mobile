@@ -3,8 +3,9 @@ import { View, Text, StyleSheet, ScrollView, ActivityIndicator, Linking, Alert, 
 import Constants from 'expo-constants'
 import { useNavigation } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Pencil, Bell, SlidersHorizontal, Lock, Shield, FileText, LogOut, Trash2, ChevronRight } from 'lucide-react-native'
+import { Pencil, Bell, SlidersHorizontal, Lock, Shield, FileText, LogOut, Trash2, ChevronRight, Compass } from 'lucide-react-native'
 import { useAuth } from '../contexts/AuthContext'
+import { useTour } from '../tour/TourContext'
 import { colors, fontFamilies, fontSizes, spacing, pressScale } from '../theme'
 import { config } from '../lib/config'
 import PressableScale from '../components/ui/PressableScale'
@@ -54,6 +55,7 @@ function SettingsRow({ icon: Icon, label, onPress, tone, chevron = true, last, d
 /** Figma NewCo — node 123:2399 Settings */
 export default function SettingsScreen() {
   const navigation = useNavigation()
+  const tour = useTour()
   const insets = useSafeAreaInsets()
   const { signOut, deleteAccount } = useAuth()
   const [deleting, setDeleting] = useState(false)
@@ -130,7 +132,18 @@ export default function SettingsScreen() {
         <SettingsRow icon={Pencil} label="Edit Profile" onPress={() => navigation.navigate('EditProfile')} />
         <SettingsRow icon={Bell} label="Notification Settings" onPress={() => navigation.navigate('NotificationSettings')} />
         <SettingsRow icon={SlidersHorizontal} label="Edit Preferences" onPress={() => navigation.navigate('EditPreferences')} />
-        <SettingsRow icon={Lock} label="Account Privacy" onPress={() => navigation.navigate('AccountPrivacy')} last />
+        <SettingsRow icon={Lock} label="Account Privacy" onPress={() => navigation.navigate('AccountPrivacy')} />
+        {/* The tour shown once after sign-up, for anyone who skipped it or wants it again. */}
+        <SettingsRow
+          icon={Compass}
+          label="Take the Tour"
+          chevron={false}
+          onPress={() => {
+            navigation.popToTop()
+            tour.start()
+          }}
+          last
+        />
       </View>
 
       <View style={styles.group}>

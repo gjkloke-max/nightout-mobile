@@ -1,10 +1,10 @@
 /**
- * Browse venue card tags — derived only from venue fields and review/search summaries.
- * No random or venue-id-based placeholders.
+ * The tags on a venue card. The stored ones (venue.card_tags, see venueCardTags.js) when the venue
+ * has them; otherwise read from the venue row itself. Nothing is made up, and nothing generic is shown.
  */
 
 import { filterGenericVenueType } from './venueProfileUtils'
-import { venueNeighborhoodLabel } from './venueNeighborhood'
+import { storedCardTags } from './venueCardTags'
 
 function getVenueTypeName(venue) {
   const vt = Array.isArray(venue?.venue_type) ? venue.venue_type[0] : venue?.venue_type
@@ -93,44 +93,36 @@ function firstVibeLabel(blob) {
 }
 
 /**
- * @returns {{ primary: string, secondary: string }}
+ * What a card shows when the venue has no stored tags: its type or cuisine, and a feel, read from
+ * the fields the venue row carries. A type that says nothing ("Restaurant") is left out rather
+ * than shown, and so is the neighborhood, which the card already prints.
  */
-export function deriveBrowseTagPair(venue) {
+function fallbackCardTags(venue) {
   const blob = summaryBlob(venue)
   const cuisine = (venue?.cuisine_type && String(venue.cuisine_type).trim()) || ''
-  const rawTypeName = getVenueTypeName(venue)
-  const filteredType = filterGenericVenueType(rawTypeName)
-  const placeFromSummary = firstPlaceLabel(blob)
+  const filteredType = filterGenericVenueType(getVenueTypeName(venue))
+  const identity = filteredType ? titleCase(filteredType) : cuisine ? titleCase(cuisine) : firstPlaceLabel(blob)
   const vibe = firstVibeLabel(blob)
+  const tags = []
+  if (identity) tags.push(identity)
+  if (vibe && vibe.toLowerCase() !== identity.toLowerCase()) tags.push(vibe)
+  return tags
+}
 
-  let primary = ''
-  if (filteredType) primary = titleCase(filteredType)
-  else if (cuisine) primary = titleCase(cuisine)
-  else if (placeFromSummary) primary = placeFromSummary
-  else if (rawTypeName) primary = titleCase(rawTypeName)
+/**
+ * The tags on a venue's card, most telling first: at most three, possibly none.
+ * The stored tags (venue.card_tags) when the venue has them, otherwise the fallback above.
+ */
+export function venueCardTags(venue) {
+  const stored = storedCardTags(venue)
+  return stored.length > 0 ? stored : fallbackCardTags(venue)
+}
 
-  if (!primary) {
-    const n = venueNeighborhoodLabel(venue)
-    primary = n ? titleCase(n) : 'Venue'
-  }
-
-  const pNorm = primary.toLowerCase()
-
-  let secondary = ''
-  if (vibe && vibe.toLowerCase() !== pNorm) secondary = vibe
-  else if (cuisine && titleCase(cuisine).toLowerCase() !== pNorm) secondary = titleCase(cuisine)
-  else if (placeFromSummary && placeFromSummary.toLowerCase() !== pNorm) secondary = placeFromSummary
-  else if (filteredType && titleCase(filteredType).toLowerCase() !== pNorm) secondary = titleCase(filteredType)
-  else {
-    const n = venueNeighborhoodLabel(venue)
-    if (n && titleCase(n).toLowerCase() !== pNorm) secondary = titleCase(n)
-  }
-
-  if (!secondary && rawTypeName && titleCase(rawTypeName).toLowerCase() !== pNorm) {
-    secondary = titleCase(rawTypeName)
-  }
-
-  if (!secondary) secondary = primary
-
-  return { primary, secondary }
+/**
+ * The first two card tags, for the places that show a pair. Either may be empty.
+ * @returns {{ primary: string, secondary: string, tags: string[] }}
+ */
+export function deriveBrowseTagPair(venue) {
+  const tags = venueCardTags(venue)
+  return { primary: tags[0] || '', secondary: tags[1] || '', tags }
 }

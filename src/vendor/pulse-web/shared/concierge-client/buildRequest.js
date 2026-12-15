@@ -15,6 +15,7 @@ import { parseRankedVenueBacklog } from '../../src/utils/rankedVenueBacklog.js'
  * @param {string} opts.userMessage
  * @param {Array<{ role: string, content?: string, venues?: Array }>} opts.messages - thread before current assistant reply
  * @param {object|null} opts.userHome
+ * @param {{ lat: number, lng: number }|null} [opts.userLocation]  the device's location, only when access is already allowed
  * @param {object|null} opts.conversationSearchState
  * @param {object|null} opts.recommendationState
  * @param {object|null} opts.lastGeoContext
@@ -28,6 +29,7 @@ export function buildConciergeRequest({
   userMessage,
   messages,
   userHome = null,
+  userLocation = null,
   conversationSearchState = null,
   canonicalConversationState = null,
   recommendationState = null,
@@ -94,6 +96,13 @@ export function buildConciergeRequest({
           lng: userHome.lng ?? null,
         }
       : null,
+  }
+
+  // Where the person is now, for "near me" (the server prefers it to the saved home when it is in Chicago).
+  const hereLat = Number(userLocation?.lat)
+  const hereLng = Number(userLocation?.lng)
+  if (userLocation && Number.isFinite(hereLat) && Number.isFinite(hereLng)) {
+    body.userLocation = { lat: hereLat, lng: hereLng }
   }
 
   if (excludeVenueIds?.length) body.excludeVenueIds = excludeVenueIds

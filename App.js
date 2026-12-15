@@ -10,6 +10,8 @@ import { logDevOAuthRedirectUrl } from './src/services/oauthSupabase'
 import { colors } from './src/theme'
 import AppNavigator from './src/navigation/AppNavigator'
 import AppUpdateGate from './src/components/AppUpdateGate'
+import { TourProvider } from './src/tour/TourContext'
+import TourOverlay from './src/tour/TourOverlay'
 import { navigationRef } from './src/navigation/navigationRef'
 // Registers the foreground notification handler at startup.
 import './src/services/pushNotifications'
@@ -57,9 +59,13 @@ function AppContent() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.backgroundCanvas }}>
       {/* Asks for an update, or requires one, by the build numbers in app_release_config. */}
-      <AppUpdateGate>
-        <AppNavigator />
-      </AppUpdateGate>
+      <TourProvider>
+        <AppUpdateGate>
+          <AppNavigator />
+        </AppUpdateGate>
+        {/* The tour of the app, over everything, shown once after onboarding (src/tour). */}
+        <TourOverlay />
+      </TourProvider>
       <StatusBar style="dark" />
     </View>
   )

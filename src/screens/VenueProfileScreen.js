@@ -7,6 +7,7 @@ import { fetchVenueById } from '../lib/venueService'
 import { fetchVenueCrowdSentimentTags } from '../lib/fetchVenueCrowdSentiment'
 import { addFavorite, removeFavorite, getFavoriteVenueIds } from '../utils/favorites'
 import { useAuth } from '../contexts/AuthContext'
+import { useTourTarget } from '../tour/TourContext'
 import { subscribeReviewMutated } from '../constants/reviewMutated'
 import AddToListModal from '../components/AddToListModal'
 import VenueHeroGallery from '../components/VenueProfile/VenueHeroGallery'
@@ -63,6 +64,9 @@ export default function VenueProfileScreen() {
   const insets = useSafeAreaInsets()
   const { user } = useAuth()
   const venueId = route?.params?.venueId
+  // What the tour of the app (src/tour) points at on this page.
+  const tourActionsTarget = useTourTarget('venue:actions')
+  const tourShareTarget = useTourTarget('venue:share')
 
   const [venue, setVenue] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -352,6 +356,7 @@ export default function VenueProfileScreen() {
           isFavorited={favoriteVenueIds.has(venue.venue_id)}
           togglingFavorite={togglingFavorite}
           hasUserReview={!!userReview}
+          actionsRef={tourActionsTarget}
         />
 
         <VenueCrowdSentimentSection crowdSentimentTags={venue.crowd_sentiment_tags} />
@@ -399,6 +404,7 @@ export default function VenueProfileScreen() {
 
       {closeButton}
       <PressableScale
+        ref={tourShareTarget}
         style={[styles.floatBtn, styles.shareBtn, { top: insets.top + 8 }]}
         scaleTo={pressScale.icon}
         dimTo={0.8}

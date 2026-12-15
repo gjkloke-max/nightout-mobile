@@ -1,15 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
-import {
-  View,
-  Text,
-  StyleSheet,
-  TextInput,
-  ActivityIndicator,
-  Platform,
-  ScrollView,
-  Keyboard,
-  Alert,
-} from 'react-native'
+import { View, Text, StyleSheet, TextInput, ActivityIndicator, ScrollView, Keyboard, Alert } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronRight } from 'lucide-react-native'
 import { authColors, authFonts, authSpacing } from '../../theme/authTheme'
@@ -25,18 +15,11 @@ import { useAuth } from '../../contexts/AuthContext'
 import { supabase } from '../../lib/supabase'
 import { checkUsernameAvailable } from '../../services/profileUsername'
 import { validateUsernameFormat } from '../../utils/mentions'
-import { applyDerivedHomeFromAddress } from '../../services/addressNeighborhood'
+import { setUserHomeNeighborhood } from '../../services/userHomeLocation'
 import { updateOnboardingStep, ONBOARDING_STEP } from '../../services/profileOnboarding'
-import {
-  fetchAddressPredictions,
-  fetchPlaceDetails,
-  hasAddressAutocomplete,
-} from '../../services/placesAutocomplete'
-import AddressAutocompleteField from '../../components/AddressAutocompleteField'
+import HomeNeighborhoodPicker from '../../components/HomeNeighborhoodPicker'
 
-const PRED_DEBOUNCE_MS = 400
-
-const PRIVACY_NOTE = 'Private · Used only for location-based recommendations'
+const HOME_NOTE = 'Private · Used for recommendations near you'
 
 export default function AboutYouScreen({ navigation }) {
   const insets = useSafeAreaInsets()
@@ -44,67 +27,23 @@ export default function AboutYouScreen({ navigation }) {
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [username, setUsername] = useState('')
-  const [address, setAddress] = useState('')
-  const [pickedPlace, setPickedPlace] = useState(null)
-  const [predictions, setPredictions] = useState([])
-  const [predLoading, setPredLoading] = useState(false)
-  const [addressInputFocused, setAddressInputFocused] = useState(false)
+  // The stored neighborhood name; '' for "outside Chicago"; null until something is chosen.
+  const [homeNeighborhood, setHomeNeighborhood] = useState(null)
   const [usernameError, setUsernameError] = useState('')
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(false)
-  const debounceRef = useRef(null)
-  const addressBlurClearRef = useRef(null)
   // Which field has the cursor (for its outline only), and the fields "next" on the keyboard moves to.
   const [focusedField, setFocusedField] = useState(null)
   const lastNameRef = useRef(null)
   const usernameRef = useRef(null)
-  const addressRef = useRef(null)
 
   useEffect(() => {
     if (!profile) return
     setFirstName(profile.first_name || '')
     setLastName(profile.last_name || '')
     setUsername(profile.username || '')
-    const addr = profile.home_address || ''
-    setAddress(addr)
-    setPickedPlace(null)
-    setPredictions([])
-  }, [profile?.id, profile?.first_name, profile?.last_name, profile?.username, profile?.home_address])
-
-  useEffect(() => {
-    if (pickedPlace && address.trim() !== pickedPlace.description) {
-      setPickedPlace(null)
-    }
-  }, [address, pickedPlace])
-
-  useEffect(() => {
-    if (!addressInputFocused) {
-      if (debounceRef.current) clearTimeout(debounceRef.current)
-      return
-    }
-    if (!hasAddressAutocomplete()) {
-      setPredictions([])
-      return
-    }
-    const q = address.trim()
-    if (q.length < 1 || pickedPlace) {
-      setPredictions([])
-      return
-    }
-    if (debounceRef.current) clearTimeout(debounceRef.current)
-    debounceRef.current = setTimeout(async () => {
-      setPredLoading(true)
-      try {
-        const list = await fetchAddressPredictions(q)
-        setPredictions(list)
-      } finally {
-        setPredLoading(false)
-      }
-    }, PRED_DEBOUNCE_MS)
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current)
-    }
-  }, [address, pickedPlace, addressInputFocused])
+    if (profile.home_neighborhood_name) setHomeNeighborhood(profile.home_neighborhood_name)
+  }, [profile?.id, profile?.first_name, profile?.last_name, profile?.username, profile?.home_neighborhood_name])
 
   const usernameCheck = useMemo(() => validateUsernameFormat(username), [username])
 
@@ -112,15 +51,11 @@ export default function AboutYouScreen({ navigation }) {
     if (loading) return false
     if (!firstName.trim() || !lastName.trim()) return false
     if (!usernameCheck.ok) return false
-    if (!address.trim()) return false
-    if (hasAddressAutocomplete() && !pickedPlace?.placeId) return false
+    if (homeNeighborhood == null) return false
     return true
-  }, [loading, firstName, lastName, usernameCheck.ok, address, pickedPlace?.placeId])
-
-  const dismissSuggestions = () => setPredictions([])
+  }, [loading, firstName, lastName, usernameCheck.ok, homeNeighborhood])
 
   const onBack = useCallback(() => {
-    dismissSuggestions()
     Keyboard.dismiss()
     if (navigation.canGoBack()) {
       navigation.goBack()
@@ -143,36 +78,6 @@ export default function AboutYouScreen({ navigation }) {
 
   useOnboardingHeader(navigation, onBack)
 
-  const onAddressChange = (t) => {
-    setAddress(t)
-    setErr('')
-  }
-
-  const onPickPrediction = (p) => {
-    setPickedPlace({ placeId: p.placeId, description: p.description })
-    setAddress(p.description)
-    setPredictions([])
-    setErr('')
-    Keyboard.dismiss()
-  }
-
-  const onAddressFocus = () => {
-    if (addressBlurClearRef.current) {
-      clearTimeout(addressBlurClearRef.current)
-      addressBlurClearRef.current = null
-    }
-    setAddressInputFocused(true)
-  }
-
-  const onAddressBlur = () => {
-    setAddressInputFocused(false)
-    if (addressBlurClearRef.current) clearTimeout(addressBlurClearRef.current)
-    addressBlurClearRef.current = setTimeout(() => {
-      setPredictions([])
-      addressBlurClearRef.current = null
-    }, 200)
-  }
-
   const onContinue = async () => {
     if (!user?.id || !canContinue) return
     setErr('')
@@ -193,33 +98,6 @@ export default function AboutYouScreen({ navigation }) {
       setErr('Please enter your first and last name.')
       return
     }
-    const trimmedAddr = address.trim()
-    if (!trimmedAddr) {
-      setErr('Please enter your home address.')
-      return
-    }
-
-    let formattedAddr = trimmedAddr
-    let precoded = null
-
-    if (hasAddressAutocomplete()) {
-      if (!pickedPlace?.placeId) {
-        setErr('Choose an address from the suggestions.')
-        return
-      }
-      setLoading(true)
-      try {
-        const details = await fetchPlaceDetails(pickedPlace.placeId)
-        if (!details) {
-          setErr('Could not load that address. Try another suggestion.')
-          return
-        }
-        formattedAddr = details.formattedAddress || trimmedAddr
-        precoded = { lat: details.lat, lng: details.lng }
-      } finally {
-        setLoading(false)
-      }
-    }
 
     setLoading(true)
     try {
@@ -237,8 +115,11 @@ export default function AboutYouScreen({ navigation }) {
         if (upErr.code === '23505') setUsernameError('That username is already taken.')
         throw new Error(upErr.message)
       }
-      const derived = await applyDerivedHomeFromAddress(user.id, formattedAddr, precoded)
-      if (!derived.success) throw new Error(derived.error || 'Could not save address')
+      // "Outside Chicago" saves no home: near-me requests then use the phone's location when allowed.
+      if (homeNeighborhood && homeNeighborhood !== profile?.home_neighborhood_name) {
+        const saved = await setUserHomeNeighborhood(user.id, homeNeighborhood)
+        if (!saved.success) throw new Error(saved.error || 'Could not save your neighborhood')
+      }
       await updateOnboardingStep(user.id, ONBOARDING_STEP.PREFERENCES)
       await refreshProfile()
       navigation.navigate('PreferencesOnboarding')
@@ -249,24 +130,15 @@ export default function AboutYouScreen({ navigation }) {
     }
   }
 
-  // Modest extra space when the suggestion list is open (keyboard insets handled by the ScrollView).
-  const scrollExtraBottom =
-    addressInputFocused && (predictions.length > 0 || predLoading) ? 140 : 0
-
   const blur = (name) => setFocusedField((f) => (f === name ? null : f))
 
   return (
     <View style={styles.flex}>
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={[
-          styles.contentGrow,
-          onboardingScrollContentBase(insets, scrollExtraBottom),
-        ]}
-        keyboardShouldPersistTaps="always"
-        keyboardDismissMode="none"
+        contentContainerStyle={[styles.contentGrow, onboardingScrollContentBase(insets)]}
+        keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
-        removeClippedSubviews={false}
         showsVerticalScrollIndicator
       >
         <Text style={onboardingHeaderStyles.title} accessibilityRole="header">
@@ -329,9 +201,7 @@ export default function AboutYouScreen({ navigation }) {
           placeholderTextColor={authColors.textMuted}
           autoCapitalize="none"
           autoCorrect={false}
-          returnKeyType="next"
-          submitBehavior="submit"
-          onSubmitEditing={() => addressRef.current?.focus()}
+          returnKeyType="done"
           onFocus={() => setFocusedField('username')}
           onBlur={() => blur('username')}
           accessibilityLabel="Username"
@@ -342,23 +212,20 @@ export default function AboutYouScreen({ navigation }) {
           </Text>
         ) : null}
 
-        <Text style={authFormStyles.label}>Home address</Text>
-        <View style={styles.addressBlock} collapsable={false}>
-          <AddressAutocompleteField
-            inputRef={addressRef}
-            value={address}
-            onChangeText={onAddressChange}
-            placeholder={hasAddressAutocomplete() ? 'Start typing your address' : 'Street, city, state'}
-            predictions={addressInputFocused ? predictions : []}
-            predictionsLoading={addressInputFocused && predLoading}
-            onSelectPrediction={onPickPrediction}
-            onInputFocus={onAddressFocus}
-            onInputBlur={onAddressBlur}
-            multiline={false}
-            minHeight={52}
-          />
-        </View>
-        <Text style={styles.privacyNote}>{PRIVACY_NOTE}</Text>
+        <Text style={authFormStyles.label}>Home neighborhood</Text>
+        <HomeNeighborhoodPicker
+          value={homeNeighborhood}
+          onChange={(name) => {
+            setHomeNeighborhood(name)
+            setErr('')
+          }}
+          allowNone
+          noneLabel="I live outside Chicago"
+          fieldStyle={styles.homeField}
+          valueTextStyle={styles.homeValue}
+          placeholderTextStyle={styles.homePlaceholder}
+        />
+        <Text style={styles.homeNote}>{HOME_NOTE}</Text>
 
         {/* The dimming sits on a wrapper: PressableScale drives the button's own opacity. */}
         <View style={!canContinue && !loading ? authFormStyles.primaryBtnOff : null}>
@@ -387,13 +254,8 @@ export default function AboutYouScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: authColors.canvas },
-  scroll: { flex: 1, backgroundColor: authColors.canvas, overflow: 'visible' },
-  contentGrow: { flexGrow: 1, overflow: 'visible' },
-  addressBlock: {
-    zIndex: 10,
-    elevation: Platform.OS === 'android' ? 4 : 0,
-    position: 'relative',
-  },
+  scroll: { flex: 1, backgroundColor: authColors.canvas },
+  contentGrow: { flexGrow: 1 },
   nameLabelsRow: {
     flexDirection: 'row',
     gap: 12,
@@ -405,7 +267,16 @@ const styles = StyleSheet.create({
     marginBottom: authSpacing.md,
   },
   nameInput: { flex: 1, marginBottom: 0 },
-  privacyNote: {
+  // The picker's field, drawn as one of this form's inputs.
+  homeField: {
+    minHeight: 52,
+    borderColor: authColors.border,
+    paddingHorizontal: authSpacing.md,
+    backgroundColor: authColors.surface,
+  },
+  homeValue: { fontSize: 16, fontFamily: authFonts.inter, color: authColors.inputText },
+  homePlaceholder: { fontSize: 16, fontFamily: authFonts.inter, color: authColors.textMuted },
+  homeNote: {
     fontFamily: authFonts.inter,
     fontSize: 12,
     lineHeight: 17,

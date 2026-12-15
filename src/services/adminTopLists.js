@@ -6,6 +6,7 @@
 import { supabase } from '../lib/supabase'
 import { isVenueExcludedFromDiscoverySearch } from '../utils/venueSearch'
 import { VENUE_MICRO_NEIGHBORHOOD_SELECT } from '../utils/venueNeighborhood'
+import { withCardTags } from '../utils/venueCardTags'
 
 const VENUE_SELECT = `venue_id, name, neighborhood_name, ${VENUE_MICRO_NEIGHBORHOOD_SELECT}, primary_photo_url, city, rating10, cuisine_type, compact_summary, review_summary, editorial_summary, latitude, longitude, status, business_status, exclude_from_discovery, venue_type(venue_type_name)`
 
@@ -41,7 +42,9 @@ export async function getPublishedTopListSections() {
   if (!items?.length) return []
 
   const venueIds = [...new Set(items.map((i) => i.venue_id))]
-  const { data: venues, error: venuesError } = await supabase.from('venue').select(VENUE_SELECT).in('venue_id', venueIds)
+  const { data: venues, error: venuesError } = await withCardTags((cardTags) =>
+    supabase.from('venue').select(`${VENUE_SELECT}${cardTags}`).in('venue_id', venueIds),
+  )
 
   if (venuesError) {
     console.error('[adminTopLists] venue fetch', venuesError)
@@ -98,7 +101,9 @@ export async function getPublishedTopListWithVenues(topListId) {
   if (itemsError || !items?.length) return { ...list, venues: [] }
 
   const venueIds = items.map((i) => i.venue_id)
-  const { data: venues, error: venuesError } = await supabase.from('venue').select(VENUE_SELECT).in('venue_id', venueIds)
+  const { data: venues, error: venuesError } = await withCardTags((cardTags) =>
+    supabase.from('venue').select(`${VENUE_SELECT}${cardTags}`).in('venue_id', venueIds),
+  )
   if (venuesError) return { ...list, venues: [] }
 
   const venueMap = new Map(

@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase'
 import { isVenueExcludedFromDiscoverySearch } from '../utils/venueSearch'
 import { VENUE_MICRO_NEIGHBORHOOD_SELECT } from '../utils/venueNeighborhood'
+import { withCardTags } from '../utils/venueCardTags'
 
 /** DB pool size maintained by refresh_venue_trending_ranks (scraper). */
 export const TRENDING_RANK_POOL_SIZE = 200
@@ -65,13 +66,15 @@ function aggregateMentionsByVenueId(rows) {
  * @returns {Promise<Array<{ venue, mentionCount, mentions }>>}
  */
 export async function getTrendingVenues(limit = TRENDING_DISPLAY_LIMIT_DEFAULT, { withMentions = false } = {}) {
-  const { data: rankedVenues, error: venueError } = await supabase
-    .from('venue')
-    .select(VENUE_SELECT)
-    .not('trending_rank', 'is', null)
-    .eq('exclude_from_discovery', false)
-    .order('trending_rank', { ascending: true })
-    .limit(TRENDING_RANK_POOL_SIZE)
+  const { data: rankedVenues, error: venueError } = await withCardTags((cardTags) =>
+    supabase
+      .from('venue')
+      .select(`${VENUE_SELECT}${cardTags}`)
+      .not('trending_rank', 'is', null)
+      .eq('exclude_from_discovery', false)
+      .order('trending_rank', { ascending: true })
+      .limit(TRENDING_RANK_POOL_SIZE),
+  )
 
   if (venueError) {
     console.error('[trendingVenues] venue fetch', venueError)
@@ -119,17 +122,19 @@ export async function getTrendingVenues(limit = TRENDING_DISPLAY_LIMIT_DEFAULT, 
 export async function getNewVenues(limit = NEW_VENUE_DISPLAY_LIMIT_DEFAULT) {
   const cutoffIso = getNewVenueCutoffIso()
 
-  const { data: venues, error: venueError } = await supabase
-    .from('venue')
-    .select(`${VENUE_SELECT}, created_at, rating_count, google_rating10_count`)
-    .gte('created_at', cutoffIso)
-    .eq('show_in_whats_new', true)
-    .eq('import_review_status', 'approved')
-    .eq('exclude_from_discovery', false)
-    .order('created_at', { ascending: false })
-    .order('rating10', { ascending: false, nullsFirst: false })
-    .order('rating_count', { ascending: false, nullsFirst: false })
-    .limit(limit)
+  const { data: venues, error: venueError } = await withCardTags((cardTags) =>
+    supabase
+      .from('venue')
+      .select(`${VENUE_SELECT}, created_at, rating_count, google_rating10_count${cardTags}`)
+      .gte('created_at', cutoffIso)
+      .eq('show_in_whats_new', true)
+      .eq('import_review_status', 'approved')
+      .eq('exclude_from_discovery', false)
+      .order('created_at', { ascending: false })
+      .order('rating10', { ascending: false, nullsFirst: false })
+      .order('rating_count', { ascending: false, nullsFirst: false })
+      .limit(limit),
+  )
 
   if (venueError) {
     console.error('[trendingVenues] new venues fetch', venueError)

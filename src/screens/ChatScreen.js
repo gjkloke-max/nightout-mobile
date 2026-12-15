@@ -12,11 +12,14 @@ import {
   FlatList,
   Alert,
   Animated,
+  Keyboard,
   KeyboardAvoidingView,
 } from 'react-native'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAuth } from '../contexts/AuthContext'
+import { useTour, useTourStepId, useTourTarget } from '../tour/TourContext'
+import { TOUR_CONCIERGE_PROMPT } from '../tour/tourSteps'
 import { sendConciergeMessage } from '../lib/conciergeApi'
 import ConciergeFeedback from '../components/ConciergeFeedback'
 import { friendlyErrorMessage } from '../lib/networkErrors'
@@ -34,6 +37,7 @@ import {
   rankedVenueBacklogFromSession,
 } from '../lib/conciergeRequestContext'
 import { getUserHomeLocation } from '../services/userHomeLocation'
+import { grantedDeviceLocation } from '../services/deviceLocation'
 import ConciergeLinkedText from '../components/ConciergeLinkedText'
 import { CONCIERGE_USERS_SAYING_HEADING_RE } from '../vendor/pulse-web/src/constants/appBrand.js'
 import { ChevronRight, Send, Menu, SquarePen, X } from 'lucide-react-native'
@@ -85,6 +89,11 @@ export default function ChatScreen() {
   const navigation = useNavigation()
   const insets = useSafeAreaInsets()
   const { user } = useAuth()
+  // The tour of the app (src/tour) ends here: a question is typed in, and the person sends it.
+  const tour = useTour()
+  const tourStepId = useTourStepId()
+  const tourComposerTarget = useTourTarget('chat:composer')
+  const tourSendRef = useRef(null)
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
@@ -137,11 +146,23 @@ export default function ChatScreen() {
     homeLocationRef.current = read
     return read
   }, [user?.id])
+  /**
+   * Where the phone is, for "near me": read ahead of time in the same way, and only when location
+   * access is already allowed (asking the Concierge never prompts for it). A message uses whatever
+   * has arrived by the time it is sent and never waits on a position fix.
+   */
+  const deviceLocationRef = useRef(null)
+  const refreshDeviceLocation = useCallback(() => {
+    grantedDeviceLocation().then((here) => {
+      deviceLocationRef.current = here
+    })
+  }, [])
   useFocusEffect(
     useCallback(() => {
       // Each time the tab is shown, so a home changed in Profile is picked up.
       loadHomeLocation()
-    }, [loadHomeLocation])
+      refreshDeviceLocation()
+    }, [loadHomeLocation, refreshDeviceLocation])
   )
 
   useEffect(() => {
@@ -266,6 +287,7 @@ export default function ChatScreen() {
       messages: nextMessages,
       conversationHistory,
       userHome,
+      userLocation: deviceLocationRef.current,
       conversationSearchState: session.searchState,
       canonicalConversationState: session.canonicalConversationState,
       recommendationState: session.recommendationState,
@@ -275,6 +297,9 @@ export default function ChatScreen() {
       rankedVenueBacklog: rankedVenueBacklogFromSession(session),
       conciergeDebug: conciergeDebugEnabled,
     })
+
+    // Looked up again for the next message, so a long chat on the move stays current.
+    refreshDeviceLocation()
 
     // The answer is shown while it is written, as the last message. It sits where the finished
     // message will go (same position in the list), so the finished one takes its place without the
@@ -373,6 +398,11 @@ export default function ChatScreen() {
       return
     }
 
+    // The message is on its way: put the keyboard away so the answer has the whole screen. The box
+    // stays editable, so tapping it brings the keyboard back to write the next message.
+    Keyboard.dismiss()
+    tour.notify('concierge-sent')
+
     setInput('')
     setError(null)
     setRetryTurn(null)
@@ -408,8 +438,22 @@ export default function ChatScreen() {
       setError(friendlyErrorMessage(e))
     } finally {
       setLoading(false)
+      tour.notify('concierge-answered')
     }
   }
+
+  // The tour's question goes into the box of a fresh chat; its "Send it" button sends what is there.
+  tourSendRef.current = () => handleSend(input.trim() ? undefined : TOUR_CONCIERGE_PROMPT)
+  useEffect(() => tour.registerAction('conciergeSend', () => tourSendRef.current?.()), [tour])
+  useEffect(() => {
+    if (tourStepId !== 'concierge') return undefined
+    const typeIt = () => setInput(TOUR_CONCIERGE_PROMPT)
+    if (messages.length > 0) handleNewChat().then(typeIt)
+    else typeIt()
+    // Skipped here without sending: the question the tour typed is taken back out.
+    return () => setInput((current) => (current === TOUR_CONCIERGE_PROMPT ? '' : current))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tourStepId])
 
   const handleRetry = async () => {
     const turn = retryTurn
@@ -790,6 +834,8 @@ export default function ChatScreen() {
         )}
       </ScrollView>
       <View
+        ref={tourComposerTarget}
+        collapsable={false}
         style={[
           styles.inputRow,
           {
