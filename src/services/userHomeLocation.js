@@ -1,23 +1,13 @@
 /**
- * Home neighborhood for recommendations (matches web src/services/userHomeLocation.js).
+ * The home a person saved: reading it for recommendations, and saving the choice made in the
+ * home picker (a neighborhood, or an address the neighborhood is found from).
  */
 import { supabase } from '../lib/supabase'
 import { fetchMyProfile } from './myProfile'
+import { displayNeighborhoodName, resolveHomeFromPoint } from './homeNeighborhoods'
 
 const LOCATION_SOURCE_MANUAL_NEIGHBORHOOD = 'manual_neighborhood'
-
-async function findNeighborhoodByName(neighborhoodName) {
-  const trimmed = (neighborhoodName || '').trim()
-  if (!trimmed) return null
-  const { data, error } = await supabase
-    .from('neighborhoods')
-    .select('neighborhood_id, name')
-    .ilike('name', trimmed)
-    .limit(1)
-    .maybeSingle()
-  if (error || !data) return null
-  return data
-}
+const LOCATION_SOURCE_DERIVED_ADDRESS = 'derived_address'
 
 async function getNeighborhoodCentroid(neighborhoodId) {
   const { data, error } = await supabase.rpc('get_neighborhood_centroid', {
@@ -29,46 +19,114 @@ async function getNeighborhoodCentroid(neighborhoodId) {
 }
 
 /**
+ * A home as the person chose it. The picker (components/HomeNeighborhoodPicker) gives one of:
+ *   { kind: 'none' }                                   no home: lives outside the city, or cleared
+ *   { kind: 'neighborhood', microName, lat, lng, areaId, areaName }
+ *   { kind: 'address', address, lat, lng, microName, areaId, areaName }
+ * `microName` is the neighborhood shown to the person (Wicker Park). `areaId` and `areaName` are
+ * the community area the point is in (West Town), which is what the profile stores as its home
+ * neighborhood. For an address outside the city all three are null and the point alone is kept.
+ */
+export const HOME_NONE = Object.freeze({ kind: 'none' })
+
+/** "1234 N Damen Ave, Chicago, IL 60622, USA" → "Chicago"; a short form to show for an address. */
+export function cityOfAddress(address) {
+  const parts = String(address || '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean)
+  if (parts.length && /^(usa|united states)$/i.test(parts[parts.length - 1])) parts.pop()
+  if (parts.length >= 3) return parts[parts.length - 2]
+  return parts[0] || ''
+}
+
+/** The first line of an address: "1234 N Damen Ave". */
+export function streetOfAddress(address) {
+  return String(address || '').split(',')[0].trim()
+}
+
+/** What the home field shows for a choice; '' when nothing is chosen. */
+export function homeChoiceLabel(home) {
+  if (!home || home.kind === 'none') return ''
+  return home.microName || cityOfAddress(home.address) || displayNeighborhoodName(home.areaName || '')
+}
+
+/**
+ * The choice a saved profile holds, for showing it again. The neighborhood is looked up from the
+ * saved point, so a home saved by an earlier version of the app shows its neighborhood too.
+ * @param {object|null} profile - the person's own profiles row
+ */
+export async function homeChoiceFromProfile(profile) {
+  if (!profile) return HOME_NONE
+  const lat = profile.home_lat != null ? parseFloat(profile.home_lat) : null
+  const lng = profile.home_lng != null ? parseFloat(profile.home_lng) : null
+  const areaId = profile.home_neighborhood_id ?? null
+  const areaName = profile.home_neighborhood_name ?? null
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    if (!areaName) return HOME_NONE
+    // A neighborhood with no point (very old rows): shown by the name it has.
+    return { kind: 'neighborhood', microName: displayNeighborhoodName(areaName), lat: null, lng: null, areaId, areaName }
+  }
+  let microName = null
+  try {
+    microName = (await resolveHomeFromPoint(lat, lng))?.microName ?? null
+  } catch (e) {
+    console.warn('[home] neighborhood lookup failed', e?.message || e)
+  }
+  const address = profile.location_source === LOCATION_SOURCE_DERIVED_ADDRESS ? String(profile.home_address || '').trim() : ''
+  if (address) return { kind: 'address', address, lat, lng, microName, areaId, areaName }
+  return {
+    kind: 'neighborhood',
+    microName: microName || displayNeighborhoodName(areaName || ''),
+    lat,
+    lng,
+    areaId,
+    areaName,
+  }
+}
+
+/**
+ * Save a chosen home on the person's profile, or clear it for { kind: 'none' }.
  * @param {string} userId
- * @param {string} neighborhoodName - Canonical name from neighborhoods dropdown
+ * @param {object} home - a choice as described above
  * @returns {Promise<{ success: boolean, error?: string }>}
  */
-export async function setUserHomeNeighborhood(userId, neighborhoodName) {
-  if (!userId) {
-    return { success: false, error: 'userId required' }
+export async function saveUserHome(userId, home) {
+  if (!userId) return { success: false, error: 'userId required' }
+  const kind = home?.kind
+  let patch
+  if (kind === 'none') {
+    patch = {
+      home_neighborhood_id: null,
+      home_neighborhood_name: null,
+      home_lat: null,
+      home_lng: null,
+      location_source: null,
+      home_address: null,
+      derived_neighborhood_id: null,
+      derived_neighborhood_name: null,
+    }
+  } else if ((kind === 'neighborhood' || kind === 'address') && Number.isFinite(home.lat) && Number.isFinite(home.lng)) {
+    const fromAddress = kind === 'address'
+    patch = {
+      home_neighborhood_id: home.areaId ?? null,
+      home_neighborhood_name: home.areaName ?? null,
+      home_lat: home.lat,
+      home_lng: home.lng,
+      location_source: fromAddress ? LOCATION_SOURCE_DERIVED_ADDRESS : LOCATION_SOURCE_MANUAL_NEIGHBORHOOD,
+      home_address: fromAddress ? String(home.address || '').trim() || null : null,
+      derived_neighborhood_id: fromAddress ? home.areaId ?? null : null,
+      derived_neighborhood_name: fromAddress ? home.areaName ?? null : null,
+    }
+  } else {
+    return { success: false, error: 'A home needs a place' }
   }
-  const trimmed = (neighborhoodName || '').trim()
-  if (!trimmed) {
-    return { success: false, error: 'neighborhoodName required' }
-  }
-
-  const neighborhood = await findNeighborhoodByName(trimmed)
-  if (!neighborhood) {
-    return { success: false, error: `Neighborhood not found: "${trimmed}"` }
-  }
-
-  let lat = null
-  let lng = null
-  const centroid = await getNeighborhoodCentroid(neighborhood.neighborhood_id)
-  if (centroid) {
-    lat = centroid.lat
-    lng = centroid.lng
-  }
-
   const { error } = await supabase
     .from('profiles')
-    .update({
-      home_neighborhood_name: neighborhood.name,
-      home_neighborhood_id: neighborhood.neighborhood_id,
-      home_lat: lat,
-      home_lng: lng,
-      location_source: LOCATION_SOURCE_MANUAL_NEIGHBORHOOD,
-      updated_at: new Date().toISOString(),
-    })
+    .update({ ...patch, updated_at: new Date().toISOString() })
     .eq('id', userId)
-
   if (error) {
-    console.error('setUserHomeNeighborhood error:', error)
+    console.error('saveUserHome error:', error)
     return { success: false, error: error.message }
   }
   return { success: true }

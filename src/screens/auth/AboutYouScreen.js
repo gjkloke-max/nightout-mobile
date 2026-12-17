@@ -15,7 +15,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { supabase } from '../../lib/supabase'
 import { checkUsernameAvailable } from '../../services/profileUsername'
 import { validateUsernameFormat } from '../../utils/mentions'
-import { setUserHomeNeighborhood } from '../../services/userHomeLocation'
+import { homeChoiceFromProfile, saveUserHome } from '../../services/userHomeLocation'
 import { updateOnboardingStep, ONBOARDING_STEP } from '../../services/profileOnboarding'
 import HomeNeighborhoodPicker from '../../components/HomeNeighborhoodPicker'
 
@@ -27,8 +27,9 @@ export default function AboutYouScreen({ navigation }) {
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [username, setUsername] = useState('')
-  // The stored neighborhood name; '' for "outside Chicago"; null until something is chosen.
-  const [homeNeighborhood, setHomeNeighborhood] = useState(null)
+  // The chosen home (a neighborhood, an address, or "outside Chicago"); null until something is chosen.
+  const [home, setHome] = useState(null)
+  const homeChangedRef = useRef(false)
   const [usernameError, setUsernameError] = useState('')
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(false)
@@ -42,8 +43,19 @@ export default function AboutYouScreen({ navigation }) {
     setFirstName(profile.first_name || '')
     setLastName(profile.last_name || '')
     setUsername(profile.username || '')
-    if (profile.home_neighborhood_name) setHomeNeighborhood(profile.home_neighborhood_name)
-  }, [profile?.id, profile?.first_name, profile?.last_name, profile?.username, profile?.home_neighborhood_name])
+  }, [profile?.id, profile?.first_name, profile?.last_name, profile?.username])
+
+  // A home saved on an earlier visit to this step is shown again, unless one was just chosen here.
+  useEffect(() => {
+    if (!profile || (profile.home_lat == null && !profile.home_neighborhood_name)) return undefined
+    let current = true
+    homeChoiceFromProfile(profile).then((saved) => {
+      if (current && !homeChangedRef.current && saved.kind !== 'none') setHome(saved)
+    })
+    return () => {
+      current = false
+    }
+  }, [profile?.id, profile?.home_lat, profile?.home_lng, profile?.home_neighborhood_name])
 
   const usernameCheck = useMemo(() => validateUsernameFormat(username), [username])
 
@@ -51,9 +63,9 @@ export default function AboutYouScreen({ navigation }) {
     if (loading) return false
     if (!firstName.trim() || !lastName.trim()) return false
     if (!usernameCheck.ok) return false
-    if (homeNeighborhood == null) return false
+    if (home == null) return false
     return true
-  }, [loading, firstName, lastName, usernameCheck.ok, homeNeighborhood])
+  }, [loading, firstName, lastName, usernameCheck.ok, home])
 
   const onBack = useCallback(() => {
     Keyboard.dismiss()
@@ -116,8 +128,9 @@ export default function AboutYouScreen({ navigation }) {
         throw new Error(upErr.message)
       }
       // "Outside Chicago" saves no home: near-me requests then use the phone's location when allowed.
-      if (homeNeighborhood && homeNeighborhood !== profile?.home_neighborhood_name) {
-        const saved = await setUserHomeNeighborhood(user.id, homeNeighborhood)
+      const hadHome = profile?.home_lat != null || Boolean(profile?.home_neighborhood_name)
+      if (homeChangedRef.current && (home.kind !== 'none' || hadHome)) {
+        const saved = await saveUserHome(user.id, home)
         if (!saved.success) throw new Error(saved.error || 'Could not save your neighborhood')
       }
       await updateOnboardingStep(user.id, ONBOARDING_STEP.PREFERENCES)
@@ -214,9 +227,10 @@ export default function AboutYouScreen({ navigation }) {
 
         <Text style={authFormStyles.label}>Home neighborhood</Text>
         <HomeNeighborhoodPicker
-          value={homeNeighborhood}
-          onChange={(name) => {
-            setHomeNeighborhood(name)
+          value={home}
+          onChange={(choice) => {
+            homeChangedRef.current = true
+            setHome(choice)
             setErr('')
           }}
           allowNone

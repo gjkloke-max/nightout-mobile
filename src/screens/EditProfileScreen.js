@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { fetchMyProfile, saveMyProfile } from '../services/myProfile'
-import { setUserHomeNeighborhood } from '../services/userHomeLocation'
+import { HOME_NONE, homeChoiceFromProfile, saveUserHome } from '../services/userHomeLocation'
 import { pickAndUploadProfileAvatar, removeAvatar } from '../services/profileAvatar'
 import { checkUsernameAvailable } from '../services/profileUsername'
 import { validateUsernameFormat } from '../utils/mentions'
@@ -25,7 +25,9 @@ export default function EditProfileScreen({ navigation }) {
   const [lastName, setLastName] = useState('')
   const [username, setUsername] = useState('')
   const [usernameError, setUsernameError] = useState('')
-  const [homeNeighborhood, setHomeNeighborhood] = useState('')
+  // The home shown in the picker, and whether it was changed on this visit.
+  const [home, setHome] = useState(HOME_NONE)
+  const homeChangedRef = useRef(false)
   const [profileSnapshot, setProfileSnapshot] = useState(null)
   const [avatarUrl, setAvatarUrl] = useState(null)
   const [avatarBusy, setAvatarBusy] = useState(false)
@@ -43,7 +45,8 @@ export default function EditProfileScreen({ navigation }) {
         setFirstName(profile.first_name || '')
         setLastName(profile.last_name || '')
         setUsername(profile.username || '')
-        setHomeNeighborhood(profile.home_neighborhood_name || '')
+        homeChangedRef.current = false
+        setHome(await homeChoiceFromProfile(profile))
         setAvatarUrl(profile.avatar_url || null)
         setProfileSnapshot(profile)
       } else {
@@ -161,33 +164,12 @@ export default function EditProfileScreen({ navigation }) {
         throw error
       }
 
-      // Home is the chosen neighborhood. It is saved only when it changed, so a home that came from
-      // an address in an earlier version keeps its exact point until the person picks again. A street
-      // address is no longer asked for, so any stored one is dropped when the home changes.
-      const trimmedHood = (homeNeighborhood || '').trim()
-      const prevHood = (profileSnapshot?.home_neighborhood_name || '').trim()
-      if (trimmedHood !== prevHood) {
-        if (trimmedHood) {
-          const result = await setUserHomeNeighborhood(user.id, trimmedHood)
-          if (!result.success) throw new Error(result.error || 'Could not save home neighborhood')
-        }
-        const cleared = trimmedHood
-          ? { home_address: null, derived_neighborhood_id: null, derived_neighborhood_name: null }
-          : {
-              home_address: null,
-              derived_neighborhood_id: null,
-              derived_neighborhood_name: null,
-              home_neighborhood_name: null,
-              home_neighborhood_id: null,
-              home_lat: null,
-              home_lng: null,
-              location_source: null,
-            }
-        const { error: clearErr } = await supabase
-          .from('profiles')
-          .update({ ...cleared, updated_at: new Date().toISOString() })
-          .eq('id', user.id)
-        if (clearErr) throw clearErr
+      // Home is saved only when it was changed here, so one that was not touched keeps its exact
+      // point. Choosing a neighborhood drops any address stored before; "None" clears the home.
+      if (homeChangedRef.current) {
+        const result = await saveUserHome(user.id, home)
+        if (!result.success) throw new Error(result.error || 'Could not save your home neighborhood')
+        homeChangedRef.current = false
       }
 
       haptics.success()
@@ -329,8 +311,11 @@ export default function EditProfileScreen({ navigation }) {
 
           <Text style={styles.label}>Home neighborhood</Text>
           <HomeNeighborhoodPicker
-            value={homeNeighborhood}
-            onChange={setHomeNeighborhood}
+            value={home}
+            onChange={(choice) => {
+              homeChangedRef.current = true
+              setHome(choice)
+            }}
             allowNone
             fieldStyle={styles.homeField}
           />

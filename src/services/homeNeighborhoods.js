@@ -1,12 +1,19 @@
 /**
- * The neighborhoods a person can choose as home.
+ * The neighborhoods a person can choose as home, and finding the neighborhood an address is in.
  *
- * Home is one of the city's community areas (`neighborhoods`), the same thing every location rule
- * in search and the Concierge already works from. Their official names are not always the ones
- * people use (Wicker Park is in West Town, River North in the Near North Side), so each option also
- * carries the familiar names inside it, to show under it and to search by.
+ * The list is the names people use (Wicker Park, River North, Boystown): the city's
+ * `micro_neighborhoods`, which between them cover all of Chicago. Each comes with the point a home
+ * there is given and the community area that point is in, because the profile keeps a home point
+ * and its community area: every "near home" rule in search and the Concierge works from those.
+ *
+ * Both calls need the functions in the web repo's migrations/home_micro_neighborhoods.sql.
  */
 import { supabase } from '../lib/supabase'
+
+const num = (value) => {
+  const n = typeof value === 'number' ? value : parseFloat(value)
+  return Number.isFinite(n) ? n : null
+}
 
 /** "NEAR NORTH SIDE" → "Near North Side", "MCKINLEY PARK" → "McKinley Park", "O'HARE" → "O'Hare". */
 export function displayNeighborhoodName(name) {
@@ -26,37 +33,56 @@ export function displayNeighborhoodName(name) {
 }
 
 function toOption(row) {
-  const includes = Array.isArray(row?.includes) ? row.includes.filter((n) => typeof n === 'string' && n.trim()) : []
+  const name = String(row.name || '').trim()
   return {
-    id: row.neighborhood_id,
-    /** The stored name, exactly as the database has it. */
-    name: row.name,
-    label: displayNeighborhoodName(row.name),
-    includes,
-    searchText: [row.name, ...includes].join(' ').toLowerCase(),
+    id: row.micro_neighborhood_id,
+    name,
+    lat: num(row.lat),
+    lng: num(row.lng),
+    areaId: row.neighborhood_id ?? null,
+    areaName: row.neighborhood_name ?? null,
+    nameText: name.toLowerCase(),
+    // The city's file gives some neighborhoods a second name (Douglas: Bronzeville). It is searched
+    // as well, never shown.
+    otherText: String(row.other_names || '').toLowerCase(),
   }
+}
+
+/** Every neighborhood a home can be in, by name. */
+export async function listHomeNeighborhoods() {
+  const { data, error } = await supabase.rpc('list_home_micro_neighborhoods')
+  if (error) throw error
+  return (data || []).map(toOption).filter((o) => o.name && o.lat != null && o.lng != null)
 }
 
 /**
- * Every home option, by name. With the `list_home_neighborhoods` function in the database each one
- * comes with the familiar names inside it; without it the plain list still works.
+ * The neighborhoods matching what has been typed. Those whose own name matches come first; a
+ * neighborhood found only by its second name follows.
  */
-export async function listHomeNeighborhoods() {
-  const rich = await supabase.rpc('list_home_neighborhoods')
-  if (!rich.error && Array.isArray(rich.data) && rich.data.length > 0) {
-    return rich.data.map(toOption)
-  }
-  const plain = await supabase.from('neighborhoods').select('neighborhood_id, name').order('name', { ascending: true })
-  if (plain.error) throw plain.error
-  return (plain.data || []).map(toOption)
-}
-
-/** The options matching what has been typed: the official name or any familiar name inside it. */
 export function filterHomeNeighborhoods(options, query) {
   const words = String(query || '')
     .toLowerCase()
     .split(/\s+/)
     .filter(Boolean)
   if (words.length === 0) return options
-  return options.filter((option) => words.every((word) => option.searchText.includes(word)))
+  const byName = options.filter((o) => words.every((w) => o.nameText.includes(w)))
+  const byOther = options.filter((o) => !byName.includes(o) && words.every((w) => o.otherText.includes(w)))
+  return [...byName, ...byOther]
+}
+
+/**
+ * The neighborhood and community area a point is in.
+ * @returns {Promise<{ microName: string|null, areaId: number|null, areaName: string|null }|null>}
+ *   null when the point is outside the city. Throws when the lookup itself fails.
+ */
+export async function resolveHomeFromPoint(lat, lng) {
+  const { data, error } = await supabase.rpc('resolve_home_from_coordinates', { p_lat: lat, p_lng: lng })
+  if (error) throw error
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row) return null
+  return {
+    microName: row.micro_name ? String(row.micro_name) : null,
+    areaId: row.neighborhood_id ?? null,
+    areaName: row.neighborhood_name ? String(row.neighborhood_name) : null,
+  }
 }
